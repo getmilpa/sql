@@ -28,3 +28,7 @@ By contributing, you agree that your contributions are licensed under the
 ---
 
 Milpa is developed and maintained by [TeamX Agency](https://teamx.agency).
+
+## Graduation Contract
+
+Governed under greenhouse `decisions/0649` (Dual AX + UX/DX Opt-In Capability Loop).
