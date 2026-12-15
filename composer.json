@@ -1,0 +1,74 @@
+{
+    "name": "milpa/sql",
+    "description": "Opt-in transactional SQL connection and versioned schema migration runner over PDO — lazy zero-cost when off, nested savepoints, fail-closed migrations, zero ORM magic.",
+    "keywords": [
+        "php",
+        "milpa",
+        "framework",
+        "sql",
+        "pdo",
+        "migrations",
+        "transactions",
+        "capability"
+    ],
+    "type": "milpa-capability",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/getmilpa/sql",
+    "authors": [
+        {
+            "name": "Rodrigo Vicente - TeamX Agency",
+            "homepage": "https://x.com/rodrigoteamx"
+        }
+    ],
+    "require": {
+        "php": ">=8.3"
+    },
+    "suggest": {
+        "ext-pdo": "Required when opening live PDO connections",
+        "ext-pdo_sqlite": "For local or in-memory SQLite databases",
+        "ext-pdo_pgsql": "For PostgreSQL databases",
+        "ext-pdo_mysql": "For MySQL or MariaDB databases"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.75",
+        "milpa/core": ">=0.15 <1.0",
+        "phpstan/phpdoc-parser": "^2.3",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Milpa\\Sql\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Milpa\\Sql\\Tests\\": "tests/",
+            "Milpa\\Docs\\": "vendor/milpa/core/tools/gen-docs/"
+        }
+    },
+    "extra": {
+        "milpa": {
+            "capability": {
+                "id": "sql",
+                "title": "Opt-in transactional SQL connection and versioned schema migrations over PDO with zero ORM magic",
+                "unlocks": [
+                    "Milpa\\Sql\\SqlConfig",
+                    "Milpa\\Sql\\ConnectionInterface",
+                    "Milpa\\Sql\\PdoConnection",
+                    "Milpa\\Sql\\MigrationInterface",
+                    "Milpa\\Sql\\MigrationRunner",
+                    "Milpa\\Sql\\MigrationStatus",
+                    "Milpa\\Sql\\MigrationReport"
+                ],
+                "provides": [
+                    "persistence.sql"
+                ],
+                "briefing": "Composer library milpa/sql is installed and autoloaded (do NOT add to plugin requires; lazy PDO loads nothing until first query or when enabled=false). Configure via Milpa\\Sql\\SqlConfig (sqliteMemory(), sqliteFile($path), fromArray($cfg)) and wrap in PdoConnection::fromConfig($config) implementing ConnectionInterface (query, fetchOne, fetchScalar, execute, lastInsertId, transaction with ACID rollback and nested SAVEPOINT support). Manage schema changes with MigrationInterface and MigrationRunner($connection, $table): status(), migrate(), and rollback($migrations, $steps) execute each migration atomically inside a transaction and reject duplicate versions or invalid table names fail-closed.",
+                "contracts": {
+                    "persistence.sql": "Milpa\\Sql\\ConnectionInterface"
+                }
+            }
+        }
+    }
+}
