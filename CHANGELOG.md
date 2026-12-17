@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.0](https://github.com/getmilpa/sql/compare/v0.2.0...v0.1.0) (2026-12-17)
+
+
+### Features
+
+* initial implementation of milpa/sql (5b) ([b98bfb2](https://github.com/getmilpa/sql/commit/b98bfb2b86810cb6094ac74bed943ed1f8bb455e))
+* **sql:** expose migration operations and read status without DDL ([#5](https://github.com/getmilpa/sql/issues/5)) ([8b23e35](https://github.com/getmilpa/sql/commit/8b23e350b6ed7af946642c98acc7ff4315eede83))
+
+
+### Bug Fixes
+
+* cite greenhouse decisions/0649 graduation contract ([d0599f9](https://github.com/getmilpa/sql/commit/d0599f93656d6eb3e077f6431364505b5209c9ac))
+* **sql:** restore transaction depth and reserve SQLite writers on demand ([#3](https://github.com/getmilpa/sql/issues/3)) ([c7e11a1](https://github.com/getmilpa/sql/commit/c7e11a11c8fea0cc6754a5b8c79978a030ff70f9))
+
 ## [0.2.0](https://github.com/getmilpa/sql/compare/v0.1.2...v0.2.0) (2026-12-17)
 
 ### Features
