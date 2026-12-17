@@ -91,6 +91,80 @@ final class SqlAndMigrationsTest extends TestCase
         $bad->query('SELECT 1');
     }
 
+    public function testStatusIsReadOnlyEvenBeforeTheTrackingTableExists(): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
+        $runner = new MigrationRunner($db, 'App_Tracking');
+        $migration = $this->makeMigration('v1', 'Create items', 'CREATE TABLE items (id INT)', 'DROP TABLE items');
+        $db->execute('PRAGMA query_only = ON');
+        $status = $runner->status([$migration]);
+
+        self::assertSame([], $status->applied);
+        self::assertSame(['v1'], $status->pending);
+        self::assertSame(0, $db->fetchScalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'"));
+
+        $db->execute('PRAGMA query_only = OFF');
+        $runner->migrate([$migration]);
+        $db->execute('PRAGMA query_only = ON');
+        self::assertSame(['v1'], (new MigrationRunner($db, 'app_tracking'))->status([$migration])->applied);
+        self::assertSame([], $runner->status([$migration])->pending);
+    }
+
+    public function testStatusPropagatesARealQueryFailure(): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
+        $db->execute('CREATE TABLE milpa_migrations (wrong_column TEXT)');
+        $this->expectException(SqlException::class);
+        (new MigrationRunner($db))->status([]);
+    }
+
+    public function testPostgreSqlChecksTheSearchPathBeforeQueryingAMissingRelation(): void
+    {
+        $db = $this->createMock(ConnectionInterface::class);
+        $db->method('driverName')->willReturn('pgsql');
+        $db->expects(self::once())->method('fetchScalar')->with('SELECT to_regclass(:name)', ['name' => 'app_versions'])->willReturn(null);
+        $db->expects(self::never())->method('execute');
+        $db->expects(self::never())->method('query');
+
+        self::assertSame([], (new MigrationRunner($db, 'app_versions'))->status([])->applied);
+    }
+
+    public function testMySqlDistinguishesAMissingTableFromAPermissionError(): void
+    {
+        $missing = new \PDOException();
+        $missing->errorInfo = ['42S02', 1146, 'Table does not exist'];
+        $denied = new \PDOException();
+        $denied->errorInfo = ['42000', 1142, 'SELECT denied'];
+        $db = $this->createMock(ConnectionInterface::class);
+        $db->method('driverName')->willReturn('mysql');
+        $db->expects(self::never())->method('execute');
+        $db->expects(self::exactly(2))->method('query')->willReturnOnConsecutiveCalls(
+            self::throwException(new SqlException('Missing', previous: $missing)),
+            self::throwException(new SqlException('Denied', previous: $denied)),
+        );
+        $runner = new MigrationRunner($db);
+
+        self::assertSame([], $runner->status([])->applied);
+        $this->expectException(SqlException::class);
+        $this->expectExceptionMessage('Denied');
+        $runner->status([]);
+    }
+
+    public function testNumericVersionsRemainStringsThroughMigrationRetryAndRollback(): void
+    {
+        $runner = new MigrationRunner(PdoConnection::fromConfig(SqlConfig::sqliteMemory()));
+        $migration = $this->makeMigration('20261217', 'Create items', 'CREATE TABLE items (id INT)', 'DROP TABLE items');
+        $versions = ['20261217'];
+
+        self::assertSame($versions, $runner->status([$migration])->pending);
+        self::assertSame($versions, $runner->migrate([$migration])->executed);
+        self::assertSame($versions, $runner->status([$migration])->applied);
+        self::assertSame([], $runner->status([$migration])->pending);
+        self::assertSame($versions, $runner->migrate([$migration])->skipped);
+        self::assertSame($versions, $runner->rollback([$migration])->rolledBack);
+        self::assertSame($versions, $runner->status([$migration])->pending);
+    }
+
     public function testMigrationRunnerMigrateSkipRollbackAndFailClosedGuards(): void
     {
         $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());

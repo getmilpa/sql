@@ -26,7 +26,7 @@ composer require milpa/sql
 Or via Milpa's governed capability path:
 
 ```bash
-php bin/coa capabilities:enable sql --sign
+php bin/coa capabilities:enable milpa/sql --sign
 ```
 
 ## Quick Start
@@ -78,10 +78,56 @@ $status = $runner->status([$createAccounts, $createLedger]);
 $runner->rollback([$createAccounts, $createLedger], steps: 1);
 ```
 
+## Database operations
+
+`php bin/coa capabilities:enable milpa/sql --sign` declares
+`Milpa\Sql\Operations\DbOperations` in `config/operations.php`. Add the same
+provider there if you installed the package with Composer alone.
+
+Register the connection and the application's migrations in plugin `boot()`.
+Use a persistent database for separate CLI invocations.
+
+```php
+use Milpa\Sql\ConnectionInterface;
+use Milpa\Sql\MigrationProviderInterface;
+use Milpa\Sql\PdoConnection;
+use Milpa\Sql\SqlConfig;
+
+$db = PdoConnection::fromConfig(SqlConfig::sqliteFile($path));
+$container->registerService(ConnectionInterface::class, $db);
+$container->registerService(MigrationProviderInterface::class, new class implements MigrationProviderInterface {
+    public function migrations(): array
+    {
+        return [new CreateReceipts(), new AddReceiptIndex()];
+    }
+});
+```
+
+The example uses two application classes that implement `MigrationInterface`.
+Versions are strings even when they contain only digits. On a fresh database
+`db:status` reports every supplied migration as pending. Schema and permission
+errors still surface to the caller.
+To use a custom tracking table, register `MigrationRunner::class` with
+`new MigrationRunner($db, 'app_versions')`. Each operation resolves its
+services when invoked. A missing binding produces `ok: false` and names
+the contract to register. The CLI, TUI and MCP share these operations.
+
+| CLI command | Behavior |
+| --- | --- |
+| `php bin/coa db:status --json` | List applied and pending versions without creating a tracking table. |
+| `php bin/coa db:migrate --sign --json` | Apply pending migrations in version order. Requires `db:migrate`. |
+| `php bin/coa db:rollback --steps=2 --sign --json` | Revert the latest two versions. Requires `db:rollback`. |
+
+`steps` defaults to 1 and accepts positive integers. Check the migration's
+`down()` implementation before rollback. Reverting a schema change can
+require a separate data restore.
+
 ## Public API
 
 | Class or Interface | Role |
 | --- | --- |
+| `Milpa\Sql\MigrationProviderInterface` | Application migration list for the runner |
+| `Milpa\Sql\Operations\DbOperations` | Lazy provider for status, migration and rollback |
 | `Milpa\Sql\SqlConfig` | Immutable PDO configuration with fail-closed DSN validation and password redaction |
 | `Milpa\Sql\ConnectionInterface` | Transactional SQL port (`query`, `fetchOne`, `fetchScalar`, `execute`, `transaction`) |
 | `Milpa\Sql\PdoConnection` | Lazy PDO implementation with ACID rollback, nested `SAVEPOINT` support and opt-in SQLite `immediateTransaction()` |

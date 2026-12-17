@@ -38,18 +38,19 @@ final readonly class MigrationRunner
     }
 
     /**
-     * Reports which migrations are already applied and which remain pending.
+     * Report applied and pending versions without creating the tracking table.
+     * On a fresh database every supplied migration is pending.
      *
      * @param list<MigrationInterface> $migrations
      */
     public function status(array $migrations): MigrationStatus
     {
         $indexed = $this->indexAndSort($migrations);
-        $this->ensureTable();
-        $applied = $this->appliedVersions();
+        $applied = $this->statusVersions();
 
         $pending = [];
-        foreach (array_keys($indexed) as $version) {
+        foreach (array_keys($indexed) as $key) {
+            $version = (string) $key;
             if (!\in_array($version, $applied, true)) {
                 $pending[] = $version;
             }
@@ -72,7 +73,8 @@ final readonly class MigrationRunner
         $executed = [];
         $skipped = [];
 
-        foreach ($indexed as $version => $migration) {
+        foreach ($indexed as $key => $migration) {
+            $version = (string) $key;
             if (\in_array($version, $applied, true)) {
                 $skipped[] = $version;
 
@@ -154,9 +156,11 @@ final readonly class MigrationRunner
     /**
      * Validates uniqueness of versions and returns migrations sorted lexicographically by version.
      *
+     * PHP stores integer-like version keys as integers. Convert them back before comparison and reporting.
+     *
      * @param list<MigrationInterface> $migrations
      *
-     * @return array<string, MigrationInterface>
+     * @return array<int|string, MigrationInterface>
      */
     private function indexAndSort(array $migrations): array
     {
@@ -177,7 +181,43 @@ final readonly class MigrationRunner
     }
 
     /**
-     * Ensures the migration tracking table exists before reading or writing version records.
+     * Read a fresh database without issuing DDL. PostgreSQL needs a lookup before SELECT
+     * because a missing relation would abort the caller's transaction. On MySQL a direct
+     * read distinguishes an absent table from a table hidden by access restrictions.
+     *
+     * @return list<string>
+     */
+    private function statusVersions(): array
+    {
+        $driver = $this->connection->driverName();
+        $params = ['name' => $this->table];
+        $exists = match ($driver) {
+            'sqlite' => $this->connection->fetchScalar(
+                'SELECT 1 FROM sqlite_master WHERE name = :name COLLATE NOCASE'
+                . ' UNION ALL SELECT 1 FROM sqlite_temp_master WHERE name = :name COLLATE NOCASE',
+                $params,
+            ),
+            'pgsql' => $this->connection->fetchScalar('SELECT to_regclass(:name)', $params),
+            default => true,
+        };
+        if ($exists === null) {
+            return [];
+        }
+
+        try {
+            return $this->appliedVersions();
+        } catch (SqlException $error) {
+            $cause = $error->getPrevious();
+            if ($driver === 'mysql' && $cause instanceof \PDOException && ($cause->errorInfo[1] ?? null) === 1146) {
+                return [];
+            }
+
+            throw $error;
+        }
+    }
+
+    /**
+     * Create the migration tracking table before a migration or rollback.
      */
     private function ensureTable(): void
     {
