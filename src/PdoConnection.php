@@ -128,7 +128,6 @@ final class PdoConnection implements ConnectionInterface
 
         try {
             $result = $callback($this);
-            --$this->transactionDepth;
 
             if ($level === 0) {
                 if ($pdo->inTransaction()) {
@@ -140,8 +139,6 @@ final class PdoConnection implements ConnectionInterface
 
             return $result;
         } catch (\Throwable $error) {
-            --$this->transactionDepth;
-
             if ($level === 0) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
@@ -152,6 +149,8 @@ final class PdoConnection implements ConnectionInterface
             }
 
             throw $error;
+        } finally {
+            $this->transactionDepth = $level;
         }
     }
 
