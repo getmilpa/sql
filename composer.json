@@ -21,7 +21,9 @@
         }
     ],
     "require": {
-        "php": ">=8.3"
+        "php": ">=8.3",
+        "milpa/command": ">=0.32 <1.0",
+        "psr/container": "^2.0"
     },
     "suggest": {
         "ext-pdo": "Required when opening live PDO connections",
@@ -59,12 +61,19 @@
                     "Milpa\\Sql\\MigrationInterface",
                     "Milpa\\Sql\\MigrationRunner",
                     "Milpa\\Sql\\MigrationStatus",
-                    "Milpa\\Sql\\MigrationReport"
+                    "Milpa\\Sql\\MigrationReport",
+                    "Milpa\\Sql\\MigrationProviderInterface",
+                    "db:status",
+                    "db:migrate",
+                    "db:rollback"
+                ],
+                "operations": [
+                    "Milpa\\Sql\\Operations\\DbOperations"
                 ],
                 "provides": [
                     "persistence.sql"
                 ],
-                "briefing": "Composer library milpa/sql is installed and autoloaded (do NOT add to plugin requires; lazy PDO loads nothing until first query or when enabled=false). Configure via Milpa\\Sql\\SqlConfig (sqliteMemory(), sqliteFile($path), fromArray($cfg)) and wrap in PdoConnection::fromConfig($config) implementing ConnectionInterface (query, fetchOne, fetchScalar, execute, lastInsertId, transaction with ACID rollback and nested SAVEPOINT support). Manage schema changes with MigrationInterface and MigrationRunner($connection, $table): status(), migrate(), and rollback($migrations, $steps) execute each migration atomically inside a transaction and reject duplicate versions or invalid table names fail-closed.",
+                "briefing": "milpa/sql is an autoloaded library. In plugin boot(), register Milpa\\Sql\\ConnectionInterface::class with PdoConnection::fromConfig(SqlConfig::sqliteFile($path)) or SqlConfig::fromArray($cfg) wrapped in PdoConnection. Use SqlConfig::sqliteMemory() for tests. Register Milpa\\Sql\\MigrationProviderInterface::class to return a list of MigrationInterface instances from migrations(). Optionally register Milpa\\Sql\\MigrationRunner::class for a custom tracking table. Run db:status to inspect applied and pending versions, db:migrate to apply pending migrations, and db:rollback with a positive integer steps (default 1) to undo the latest migrations.",
                 "contracts": {
                     "persistence.sql": "Milpa\\Sql\\ConnectionInterface"
                 }

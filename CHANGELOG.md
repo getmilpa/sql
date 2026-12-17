@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/getmilpa/sql/compare/v0.1.2...v0.2.0) (2026-12-17)
+
+### Features
+
+* Run `db:status`, `db:migrate` and `db:rollback` from CLI, TUI and MCP. The capability declares its provider at installation. Services resolve on invocation, with actionable errors for missing registrations.
+* Supply migrations through `MigrationProviderInterface`. An optional `MigrationRunner` selects the tracking table. Rollback accepts positive integer `steps` and defaults to one.
+
+### Bug fixes
+
+* Migration status leaves a fresh schema untouched and reports all supplied versions as pending. Connection, permission and malformed schema failures still propagate.
+* Preserve digit-only migration versions as strings so a second migration run skips versions that have already been applied.
+
 ## [0.1.2](https://github.com/getmilpa/sql/compare/v0.1.1...v0.1.2) (2026-12-17)
 
 ### Bug Fixes
