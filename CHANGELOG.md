@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/getmilpa/sql/compare/v0.1.1...v0.1.2) (2026-12-17)
+
+### Bug Fixes
+
+* Restore the transaction depth exactly once after a failed commit or savepoint release. A deferred SQLite foreign key failure now leaves the same connection ready for another transaction.
+* Use `PdoConnection::immediateTransaction()` to reserve the SQLite writer before the first read. Nested calls use savepoints. `ConnectionInterface` and the default behavior of `transaction()` are unchanged.
+
 ## [0.1.1](https://github.com/getmilpa/sql/compare/v0.1.0...v0.1.1) (2026-12-15)
 
 

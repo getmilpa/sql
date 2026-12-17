@@ -26,6 +26,8 @@ final class PdoConnection implements ConnectionInterface
 
     private int $transactionDepth = 0;
 
+    private bool $outerTransactionIsImmediate = false;
+
     private function __construct(
         private readonly ?SqlConfig $config,
         ?\PDO $existingPdo = null,
@@ -115,43 +117,95 @@ final class PdoConnection implements ConnectionInterface
      */
     public function transaction(callable $callback): mixed
     {
+        return $this->runTransaction($callback, false);
+    }
+
+    /**
+     * Reserves the SQLite writer before the callback runs, so contention is resolved before any reads.
+     * Nested calls use savepoints while the outermost transaction holds this reservation.
+     *
+     * @throws \LogicException for other drivers or when the outer transaction was deferred
+     * @throws \PDOException   if SQLite cannot acquire the writer or complete transaction control
+     * @throws \Throwable      if the callback fails
+     *
+     * @template T
+     *
+     * @param callable(self): T $callback
+     *
+     * @return T
+     */
+    public function immediateTransaction(callable $callback): mixed
+    {
+        if ($this->driverName() !== 'sqlite') {
+            throw new \LogicException('Immediate transactions require SQLite.');
+        }
+        if ($this->inTransaction() && !$this->outerTransactionIsImmediate) {
+            throw new \LogicException('Cannot promote a deferred transaction. Start the outermost transaction with immediateTransaction().');
+        }
+
+        return $this->runTransaction($callback, true);
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(self): T $callback
+     *
+     * @return T
+     */
+    private function runTransaction(callable $callback, bool $immediate): mixed
+    {
         $pdo = $this->pdo();
         $level = $this->transactionDepth;
         $savepoint = 'milpa_sp_' . $level;
 
-        if ($level === 0) {
-            $pdo->beginTransaction();
-        } else {
+        if ($level > 0) {
             $pdo->exec('SAVEPOINT ' . $savepoint);
+        } elseif ($immediate) {
+            // PHP 8.3 PDO SQLite tracks only transactions opened through beginTransaction().
+            // Pair a manual BEGIN with SQL transaction control on every supported PHP version.
+            $pdo->exec('BEGIN IMMEDIATE');
+            $this->outerTransactionIsImmediate = true;
+        } else {
+            $pdo->beginTransaction();
         }
         ++$this->transactionDepth;
 
         try {
             $result = $callback($this);
-            --$this->transactionDepth;
 
-            if ($level === 0) {
-                if ($pdo->inTransaction()) {
-                    $pdo->commit();
-                }
-            } else {
+            if ($level > 0) {
                 $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
+            } elseif ($immediate) {
+                $pdo->exec('COMMIT');
+            } elseif ($pdo->inTransaction()) {
+                $pdo->commit();
             }
 
             return $result;
         } catch (\Throwable $error) {
-            --$this->transactionDepth;
-
-            if ($level === 0) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-            } else {
+            if ($level > 0) {
                 $pdo->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
                 $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
+            } elseif ($immediate) {
+                try {
+                    $pdo->exec('ROLLBACK');
+                } catch (\PDOException $rollbackError) {
+                    // INSERT OR ROLLBACK may have ended the transaction before the callback threw.
+                    if (($rollbackError->errorInfo[2] ?? null) !== 'cannot rollback - no transaction is active') {
+                        throw $rollbackError;
+                    }
+                }
+            } elseif ($pdo->inTransaction()) {
+                $pdo->rollBack();
             }
 
             throw $error;
+        } finally {
+            $this->transactionDepth = $level;
+            if ($level === 0) {
+                $this->outerTransactionIsImmediate = false;
+            }
         }
     }
 
@@ -192,6 +246,7 @@ final class PdoConnection implements ConnectionInterface
     {
         $this->pdo = null;
         $this->transactionDepth = 0;
+        $this->outerTransactionIsImmediate = false;
     }
 
     /**

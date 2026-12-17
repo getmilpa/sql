@@ -46,7 +46,28 @@ $db->transaction(static function (ConnectionInterface $tx): void {
 });
 ```
 
-### 2. Versioned Schema Migrations
+### 2. Reserve the SQLite writer before reading
+
+Use `PdoConnection::immediateTransaction()` for a read followed by a decision to write. SQLite obtains the writer reservation before the callback starts. If it cannot acquire that reservation within the connection's busy timeout, the call throws `PDOException` and the callback never runs.
+
+```php
+$reserved = $db->immediateTransaction(static function (PdoConnection $tx): bool {
+    $stock = $tx->fetchScalar('SELECT quantity FROM inventory WHERE id = 1');
+    if ($stock === null || $stock < 1) {
+        return false;
+    }
+
+    $tx->execute('UPDATE inventory SET quantity = quantity - 1 WHERE id = 1');
+
+    return true;
+});
+```
+
+Start the outermost transaction with `immediateTransaction()`. Nested calls to either method then use savepoints. Other drivers and attempts to promote an existing deferred transaction throw `LogicException` before the callback runs.
+
+`ConnectionInterface::transaction()` keeps its existing API. Both methods restore the entry depth after a failed commit or savepoint release, so you can start the next transaction on the same connection.
+
+### 3. Versioned Schema Migrations
 
 ```php
 use Milpa\Sql\MigrationRunner;
@@ -63,7 +84,7 @@ $runner->rollback([$createAccounts, $createLedger], steps: 1);
 | --- | --- |
 | `Milpa\Sql\SqlConfig` | Immutable PDO configuration with fail-closed DSN validation and password redaction |
 | `Milpa\Sql\ConnectionInterface` | Transactional SQL port (`query`, `fetchOne`, `fetchScalar`, `execute`, `transaction`) |
-| `Milpa\Sql\PdoConnection` | Lazy PDO implementation with ACID rollback and nested `SAVEPOINT` support |
+| `Milpa\Sql\PdoConnection` | Lazy PDO implementation with ACID rollback, nested `SAVEPOINT` support and opt-in SQLite `immediateTransaction()` |
 | `Milpa\Sql\MigrationInterface` | Versioned, reversible SQL schema migration contract |
 | `Milpa\Sql\MigrationRunner` | Transactional migration executor (`status`, `migrate`, `rollback`) |
 | `Milpa\Sql\MigrationStatus` | Immutable snapshot of applied and pending migration versions |
