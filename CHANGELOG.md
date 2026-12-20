@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/getmilpa/sql/compare/v0.2.1...v0.2.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **sql:** keep migration status read-only for missing SQLite files ([#10](https://github.com/getmilpa/sql/issues/10)) ([2f5406b](https://github.com/getmilpa/sql/commit/2f5406b8027cbca227727c867c929a51006b6438))
+
 ## [0.2.1](https://github.com/getmilpa/sql/compare/v0.2.0...v0.2.1) (2026-12-19)
 
 ### Bug Fixes
