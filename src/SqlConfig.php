@@ -82,6 +82,17 @@ final readonly class SqlConfig
     }
 
     /**
+     * Return a plain SQLite path without consulting the filesystem. SQLite itself
+     * interprets the empty name, the in-memory database and file: URIs.
+     */
+    public function sqliteFilePath(): ?string
+    {
+        $name = str_starts_with($this->dsn, 'sqlite:') ? substr($this->dsn, 7) : '';
+
+        return $name === '' || $name === ':memory:' || str_starts_with($name, 'file:') ? null : $name;
+    }
+
+    /**
      * Extracts the PDO driver name prefix (e.g. `sqlite`, `pgsql`, `mysql`) without opening a connection.
      */
     public function driverPrefix(): string

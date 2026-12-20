@@ -177,6 +177,10 @@ final readonly class MigrationRunner
      */
     private function statusVersions(): array
     {
+        if ($this->connection instanceof PdoConnection && $this->connection->missingSqliteFile()) {
+            return [];
+        }
+
         $driver = $this->connection->driverName();
         $params = ['name' => $this->table];
         $exists = match ($driver) {

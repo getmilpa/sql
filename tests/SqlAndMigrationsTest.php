@@ -20,6 +20,7 @@ use Milpa\Sql\MigrationInterface;
 use Milpa\Sql\MigrationRunner;
 use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
+use Milpa\Sql\SqlDisabledException;
 use Milpa\Sql\SqlException;
 use PHPUnit\Framework\TestCase;
 
@@ -89,6 +90,121 @@ final class SqlAndMigrationsTest extends TestCase
         $bad = PdoConnection::fromConfig(new SqlConfig('nonexistent_driver_xyz:foo=bar'));
         $this->expectException(SqlException::class);
         $bad->query('SELECT 1');
+    }
+
+    public function testOnlyPlainSqliteNamesArePhysicalFiles(): void
+    {
+        foreach (['sqlite:', 'sqlite::memory:', 'sqlite:file:db.sqlite?mode=ro', 'sqlite:file::memory:?cache=shared', 'pgsql:dbname=local'] as $dsn) {
+            self::assertNull((new SqlConfig($dsn))->sqliteFilePath());
+        }
+        self::assertSame('/var/db', SqlConfig::sqliteFile('/var/db')->sqliteFilePath());
+        self::assertSame('var/db:local', (new SqlConfig('sqlite:var/db:local'))->sqliteFilePath());
+    }
+
+    public function testMissingFileStatusIsLazyValidatesVersionsAndSeesTheFirstRealMigration(): void
+    {
+        $root = sys_get_temp_dir() . '/sql-' . bin2hex(random_bytes(12));
+        $file = $root . '/var/app.sqlite';
+        $config = SqlConfig::sqliteFile($file);
+        $db = PdoConnection::fromConfig($config);
+        $runner = new MigrationRunner($db);
+        $one = $this->makeMigration('001', 'one', 'CREATE TABLE a (id INT)', 'DROP TABLE a');
+        $two = $this->makeMigration('002', 'two', 'CREATE TABLE b (id INT)', 'DROP TABLE b');
+
+        try {
+            $status = $runner->status([$two, $one]);
+            self::assertSame([], $status->applied);
+            self::assertSame(['001', '002'], $status->pending);
+            try {
+                $runner->status([$one, $one]);
+                self::fail('Duplicate versions are invalid even without a database.');
+            } catch (MigrationException $error) {
+                self::assertStringContainsString('Duplicate', $error->getMessage());
+            }
+
+            self::assertFalse($db->isConnected());
+            self::assertDirectoryDoesNotExist($root);
+            self::assertSame(['001'], $runner->migrate([$one])->executed);
+            self::assertFileExists($file);
+            self::assertSame(0o775 & ~umask(), fileperms($root . '/var') & 0o777);
+            $db->disconnect();
+
+            $other = PdoConnection::fromConfig($config);
+            self::assertSame(['001'], (new MigrationRunner($other))->status([$two, $one])->applied);
+            $other->disconnect();
+            self::assertSame(['001'], $runner->rollback([$one])->rolledBack);
+        } finally {
+            $db->disconnect();
+            @unlink($file);
+            @rmdir($root . '/var');
+            @rmdir($root);
+        }
+    }
+
+    public function testAQueryCanCreateAMissingParentAndAnUnlinkedLiveConnectionStillHasState(): void
+    {
+        $root = sys_get_temp_dir() . '/sql-' . bin2hex(random_bytes(12));
+        $path = $root . '/database';
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteFile($path));
+        $runner = new MigrationRunner($db);
+        try {
+            $db->execute('CREATE TABLE milpa_migrations (version TEXT)');
+            $db->execute("INSERT INTO milpa_migrations VALUES ('visible')");
+            self::assertTrue(unlink($path));
+            self::assertSame(['visible'], $runner->status([])->applied);
+            $db->disconnect();
+            self::assertSame([], $runner->status([])->applied);
+            self::assertFileDoesNotExist($path);
+        } finally {
+            $db->disconnect();
+            @unlink($path);
+            @rmdir($root);
+        }
+    }
+
+    public function testAnAbsentFileCannotHideDisabledSql(): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteFile('missing.db', enabled: false));
+        $this->expectException(SqlDisabledException::class);
+        (new MigrationRunner($db))->status([]);
+    }
+
+    public function testBothReadsAndWritesRejectLinksAndInvalidFiles(): void
+    {
+        $root = sys_get_temp_dir() . '/sql-' . bin2hex(random_bytes(12));
+        mkdir($root);
+        mkdir($root . '/target');
+        touch($root . '/plain');
+        symlink($root . '/target', $root . '/link');
+        symlink($root . '/target/missing', $root . '/dangling');
+        symlink($root . '/plain', $root . '/linked-file');
+        try {
+            foreach (['link/nested/db', 'dangling', 'linked-file', 'plain/db', 'target', "bad\0path", 'php://memory'] as $name) {
+                $db = PdoConnection::fromConfig(SqlConfig::sqliteFile($root . '/' . $name));
+                $this->assertUnsafePath(static fn () => (new MigrationRunner($db))->status([]));
+                $this->assertUnsafePath(static fn () => $db->query('SELECT 1'));
+                self::assertFalse($db->isConnected());
+            }
+
+            self::assertSame(['.', '..'], scandir($root . '/target'));
+            self::assertSame(0, filesize($root . '/plain'));
+        } finally {
+            foreach (['linked-file', 'dangling', 'link', 'plain'] as $name) {
+                unlink($root . '/' . $name);
+            }
+            rmdir($root . '/target');
+            rmdir($root);
+        }
+    }
+
+    private function assertUnsafePath(callable $action): void
+    {
+        try {
+            $action();
+            self::fail('An unsafe SQLite path reached PDO.');
+        } catch (SqlException $error) {
+            self::assertStringContainsString('SQLite', $error->getMessage());
+        }
     }
 
     public function testStatusIsReadOnlyEvenBeforeTheTrackingTableExists(): void
