@@ -60,9 +60,8 @@ final class PdoConnection implements ConnectionInterface
      */
     public function query(string $sql, array $params = []): array
     {
-        $stmt = $this->runStatement($sql, $params);
         /** @var list<array<string, mixed>> $rows */
-        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = $this->runStatement($sql, $params)->fetchAll(\PDO::FETCH_ASSOC);
 
         return $rows;
     }
@@ -72,13 +71,10 @@ final class PdoConnection implements ConnectionInterface
      */
     public function fetchOne(string $sql, array $params = []): ?array
     {
-        $stmt = $this->runStatement($sql, $params);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        /** @var array<string, mixed>|false $row */
+        $row = $this->runStatement($sql, $params)->fetch(\PDO::FETCH_ASSOC);
 
-        /** @var array<string, mixed>|null $result */
-        $result = \is_array($row) ? $row : null;
-
-        return $result;
+        return $row === false ? null : $row;
     }
 
     /**
@@ -86,8 +82,7 @@ final class PdoConnection implements ConnectionInterface
      */
     public function fetchScalar(string $sql, array $params = []): mixed
     {
-        $stmt = $this->runStatement($sql, $params);
-        $value = $stmt->fetchColumn(0);
+        $value = $this->runStatement($sql, $params)->fetchColumn(0);
 
         return $value === false ? null : $value;
     }
@@ -97,9 +92,7 @@ final class PdoConnection implements ConnectionInterface
      */
     public function execute(string $sql, array $params = []): int
     {
-        $stmt = $this->runStatement($sql, $params);
-
-        return $stmt->rowCount();
+        return $this->runStatement($sql, $params)->rowCount();
     }
 
     /**
@@ -228,7 +221,7 @@ final class PdoConnection implements ConnectionInterface
             return \is_string($attr) ? strtolower($attr) : '';
         }
 
-        return $this->config !== null ? $this->config->driverPrefix() : '';
+        return $this->config?->driverPrefix() ?? '';
     }
 
     /**

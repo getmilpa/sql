@@ -70,26 +70,14 @@ final readonly class SqlConfig
             throw new \InvalidArgumentException('SQL config requires a string "dsn" key.');
         }
 
-        $username = $config['username'] ?? null;
-        $password = $config['password'] ?? null;
-        $rawOptions = $config['options'] ?? [];
-        $enabled = $config['enabled'] ?? true;
-
-        $options = [];
-        if (\is_array($rawOptions)) {
-            foreach ($rawOptions as $key => $value) {
-                if (\is_int($key)) {
-                    $options[$key] = $value;
-                }
-            }
-        }
+        $options = $config['options'] ?? [];
 
         return new self(
             dsn: $dsn,
-            username: \is_string($username) ? $username : null,
-            password: \is_string($password) ? $password : null,
-            options: $options,
-            enabled: \is_bool($enabled) ? $enabled : true,
+            username: \is_string($config['username'] ?? null) ? $config['username'] : null,
+            password: \is_string($config['password'] ?? null) ? $config['password'] : null,
+            options: \is_array($options) ? array_filter($options, 'is_int', \ARRAY_FILTER_USE_KEY) : [],
+            enabled: \is_bool($config['enabled'] ?? null) ? $config['enabled'] : true,
         );
     }
 
@@ -98,9 +86,7 @@ final readonly class SqlConfig
      */
     public function driverPrefix(): string
     {
-        $pos = strpos($this->dsn, ':');
-
-        return $pos === false ? '' : strtolower(substr($this->dsn, 0, $pos));
+        return strtolower(explode(':', $this->dsn, 2)[0]);
     }
 
     /**

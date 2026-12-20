@@ -48,15 +48,10 @@ final readonly class MigrationRunner
         $indexed = $this->indexAndSort($migrations);
         $applied = $this->statusVersions();
 
-        $pending = [];
-        foreach (array_keys($indexed) as $key) {
-            $version = (string) $key;
-            if (!\in_array($version, $applied, true)) {
-                $pending[] = $version;
-            }
-        }
+        // PHP converts integer-like array keys even when a migration returns a string.
+        $versions = array_map(strval(...), array_keys($indexed));
 
-        return new MigrationStatus(applied: $applied, pending: $pending);
+        return new MigrationStatus(applied: $applied, pending: array_values(array_diff($versions, $applied)));
     }
 
     /**
@@ -120,16 +115,11 @@ final readonly class MigrationRunner
 
         $indexed = $this->indexAndSort($migrations);
         $this->ensureTable();
-        $applied = array_reverse($this->appliedVersions());
-        $targets = \array_slice($applied, 0, $steps);
-        $rolledBack = [];
+        $targets = \array_slice(array_reverse($this->appliedVersions()), 0, $steps);
 
         foreach ($targets as $version) {
-            if (!isset($indexed[$version])) {
-                throw new MigrationException(\sprintf('Cannot roll back unknown migration version "%s".', $version));
-            }
-
-            $migration = $indexed[$version];
+            $migration = $indexed[$version]
+                ?? throw new MigrationException(\sprintf('Cannot roll back unknown migration version "%s".', $version));
 
             try {
                 $this->connection->transaction(function (ConnectionInterface $db) use ($migration, $version): void {
@@ -146,11 +136,9 @@ final readonly class MigrationRunner
                     $error,
                 );
             }
-
-            $rolledBack[] = $version;
         }
 
-        return new MigrationReport(rolledBack: $rolledBack);
+        return new MigrationReport(rolledBack: $targets);
     }
 
     /**
@@ -192,7 +180,7 @@ final readonly class MigrationRunner
         $driver = $this->connection->driverName();
         $params = ['name' => $this->table];
         $exists = match ($driver) {
-            'sqlite' => $this->connection->fetchScalar(
+            'sqlite' => $this->connection->fetchOne(
                 'SELECT 1 FROM sqlite_master WHERE name = :name COLLATE NOCASE'
                 . ' UNION ALL SELECT 1 FROM sqlite_temp_master WHERE name = :name COLLATE NOCASE',
                 $params,
@@ -235,13 +223,6 @@ final readonly class MigrationRunner
     private function appliedVersions(): array
     {
         $rows = $this->connection->query(\sprintf('SELECT version FROM %s ORDER BY version ASC', $this->table));
-        $versions = [];
-        foreach ($rows as $row) {
-            if (\is_string($row['version'] ?? null)) {
-                $versions[] = $row['version'];
-            }
-        }
-
-        return $versions;
+        return array_values(array_filter(array_column($rows, 'version'), 'is_string'));
     }
 }

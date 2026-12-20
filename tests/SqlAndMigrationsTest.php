@@ -150,6 +150,22 @@ final class SqlAndMigrationsTest extends TestCase
         $runner->status([]);
     }
 
+    public function testStatusPreservesTextKeysAndFiltersMalformedAppliedRows(): void
+    {
+        $db = $this->createMock(ConnectionInterface::class);
+        $db->method('driverName')->willReturn('sqlite');
+        $db->method('fetchOne')->willReturn(['present' => 1]);
+        $db->method('fetchScalar')->willReturn(1);
+        $db->method('query')->willReturn([['version' => '01'], ['version' => 1], [], ['version' => '2']]);
+        $a = $this->makeMigration('01', 'Padded', '', '');
+        $b = $this->makeMigration('1', 'Unpadded', '', '');
+
+        $status = (new MigrationRunner($db))->status([$b, $a]);
+        self::assertSame(['01', '2'], $status->applied);
+        self::assertSame(['1'], $status->pending);
+        self::assertSame([], SqlConfig::fromArray(['dsn' => 'sqlite::memory:', 'options' => 'bad'])->options);
+    }
+
     public function testNumericVersionsRemainStringsThroughMigrationRetryAndRollback(): void
     {
         $runner = new MigrationRunner(PdoConnection::fromConfig(SqlConfig::sqliteMemory()));
