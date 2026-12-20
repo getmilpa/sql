@@ -60,9 +60,8 @@ final class PdoConnection implements ConnectionInterface
      */
     public function query(string $sql, array $params = []): array
     {
-        $stmt = $this->runStatement($sql, $params);
         /** @var list<array<string, mixed>> $rows */
-        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = $this->runStatement($sql, $params)->fetchAll(\PDO::FETCH_ASSOC);
 
         return $rows;
     }
@@ -72,13 +71,10 @@ final class PdoConnection implements ConnectionInterface
      */
     public function fetchOne(string $sql, array $params = []): ?array
     {
-        $stmt = $this->runStatement($sql, $params);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        /** @var array<string, mixed>|false $row */
+        $row = $this->runStatement($sql, $params)->fetch(\PDO::FETCH_ASSOC);
 
-        /** @var array<string, mixed>|null $result */
-        $result = \is_array($row) ? $row : null;
-
-        return $result;
+        return $row === false ? null : $row;
     }
 
     /**
@@ -86,8 +82,7 @@ final class PdoConnection implements ConnectionInterface
      */
     public function fetchScalar(string $sql, array $params = []): mixed
     {
-        $stmt = $this->runStatement($sql, $params);
-        $value = $stmt->fetchColumn(0);
+        $value = $this->runStatement($sql, $params)->fetchColumn(0);
 
         return $value === false ? null : $value;
     }
@@ -97,9 +92,7 @@ final class PdoConnection implements ConnectionInterface
      */
     public function execute(string $sql, array $params = []): int
     {
-        $stmt = $this->runStatement($sql, $params);
-
-        return $stmt->rowCount();
+        return $this->runStatement($sql, $params)->rowCount();
     }
 
     /**
@@ -228,7 +221,7 @@ final class PdoConnection implements ConnectionInterface
             return \is_string($attr) ? strtolower($attr) : '';
         }
 
-        return $this->config !== null ? $this->config->driverPrefix() : '';
+        return $this->config?->driverPrefix() ?? '';
     }
 
     /**
@@ -267,6 +260,57 @@ final class PdoConnection implements ConnectionInterface
     }
 
     /**
+     * Only an enabled, unopened file database can be known empty without a query.
+     * A live handle may still own data even after its path was unlinked.
+     */
+    public function missingSqliteFile(): bool
+    {
+        return $this->pdo === null && $this->config?->enabled === true
+            && $this->inspectSqlitePath(createParents: false);
+    }
+
+    /** Return true for an absent physical file. Reject links before following a path into PDO. */
+    private function inspectSqlitePath(bool $createParents): bool
+    {
+        $path = $this->config?->sqliteFilePath();
+        if ($path === null) {
+            return false;
+        }
+        if (str_contains($path, "\0") || str_contains($path, '://')) {
+            throw new SqlException('SQLite requires a local file path.');
+        }
+
+        clearstatcache(true);
+        self::directory(\dirname($path), $createParents);
+        if (is_link($path) || (file_exists($path) && !is_file($path))) {
+            throw new SqlException('SQLite database path is not a regular file.');
+        }
+
+        return !is_file($path);
+    }
+
+    /** Validate each ancestor before creating a child. A concurrent mkdir may win. */
+    private static function directory(string $dir, bool $create): void
+    {
+        $parent = \dirname($dir);
+        if ($parent !== $dir) {
+            self::directory($parent, $create);
+        }
+        if ($create && !is_dir($dir) && !@mkdir($dir, 0o775) && !is_dir($dir)) {
+            throw new SqlException('Cannot create SQLite parent directory.');
+        }
+        if (is_link($dir) || (file_exists($dir) && !self::traversable($dir))) {
+            throw new SqlException('Unsafe or inaccessible SQLite parent directory.');
+        }
+    }
+
+    /** On Unix the search bit is required even to distinguish an absent file from a hidden one. */
+    private static function traversable(string $dir): bool
+    {
+        return is_dir($dir) && (\DIRECTORY_SEPARATOR !== '/' || is_executable($dir));
+    }
+
+    /**
      * Opens the lazy PDO handle on demand or fails closed when disabled.
      */
     private function pdo(): \PDO
@@ -279,6 +323,7 @@ final class PdoConnection implements ConnectionInterface
             throw new SqlDisabledException('SQL connection is disabled in configuration; no PDO driver was loaded.');
         }
 
+        $this->inspectSqlitePath(createParents: true);
         $options = [
             \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
             \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,

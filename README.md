@@ -107,6 +107,13 @@ The example uses two application classes that implement `MigrationInterface`.
 Versions are strings even when they contain only digits. On a fresh database
 `db:status` reports every supplied migration as pending. Schema and permission
 errors still surface to the caller.
+
+For a plain `sqlite:<path>` that does not yet exist, status leaves PDO closed
+and creates neither the file nor its parents. The first real connection
+creates missing directories with mode `0775` subject to the process umask.
+Keep the directory under application control. The driver rejects symbolic
+links in the path. Memory connections and SQLite `file:` URIs use PDO directly.
+
 To use a custom tracking table, register `MigrationRunner::class` with
 `new MigrationRunner($db, 'app_versions')`. Each operation resolves its
 services when invoked. A missing binding produces `ok: false` and names
