@@ -24,9 +24,7 @@ final class PdoConnection implements ConnectionInterface
 {
     private ?\PDO $pdo = null;
 
-    private int $transactionDepth = 0;
-
-    private bool $outerTransactionIsImmediate = false;
+    private ?TransactionFrame $transaction = null;
 
     private function __construct(
         private readonly ?SqlConfig $config,
@@ -129,13 +127,6 @@ final class PdoConnection implements ConnectionInterface
      */
     public function immediateTransaction(callable $callback): mixed
     {
-        if ($this->driverName() !== 'sqlite') {
-            throw new \LogicException('Immediate transactions require SQLite.');
-        }
-        if ($this->inTransaction() && !$this->outerTransactionIsImmediate) {
-            throw new \LogicException('Cannot promote a deferred transaction. Start the outermost transaction with immediateTransaction().');
-        }
-
         return $this->runTransaction($callback, true);
     }
 
@@ -148,57 +139,22 @@ final class PdoConnection implements ConnectionInterface
      */
     private function runTransaction(callable $callback, bool $immediate): mixed
     {
+        $frame = new TransactionFrame($this, $this->transaction, $immediate);
         $pdo = $this->pdo();
-        $level = $this->transactionDepth;
-        $savepoint = 'milpa_sp_' . $level;
-
-        if ($level > 0) {
-            $pdo->exec('SAVEPOINT ' . $savepoint);
-        } elseif ($immediate) {
-            // PHP 8.3 PDO SQLite tracks only transactions opened through beginTransaction().
-            // Pair a manual BEGIN with SQL transaction control on every supported PHP version.
-            $pdo->exec('BEGIN IMMEDIATE');
-            $this->outerTransactionIsImmediate = true;
-        } else {
-            $pdo->beginTransaction();
-        }
-        ++$this->transactionDepth;
+        $frame->begin($pdo);
+        $this->transaction = $frame;
 
         try {
             $result = $callback($this);
-
-            if ($level > 0) {
-                $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
-            } elseif ($immediate) {
-                $pdo->exec('COMMIT');
-            } elseif ($pdo->inTransaction()) {
-                $pdo->commit();
-            }
+            $frame->finish($pdo);
 
             return $result;
         } catch (\Throwable $error) {
-            if ($level > 0) {
-                $pdo->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
-                $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
-            } elseif ($immediate) {
-                try {
-                    $pdo->exec('ROLLBACK');
-                } catch (\PDOException $rollbackError) {
-                    // INSERT OR ROLLBACK may have ended the transaction before the callback threw.
-                    if (($rollbackError->errorInfo[2] ?? null) !== 'cannot rollback - no transaction is active') {
-                        throw $rollbackError;
-                    }
-                }
-            } elseif ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
+            $frame->finish($pdo, $error);
 
             throw $error;
         } finally {
-            $this->transactionDepth = $level;
-            if ($level === 0) {
-                $this->outerTransactionIsImmediate = false;
-            }
+            $this->transaction = $frame->parent;
         }
     }
 
@@ -207,7 +163,7 @@ final class PdoConnection implements ConnectionInterface
      */
     public function inTransaction(): bool
     {
-        return $this->transactionDepth > 0 || ($this->pdo !== null && $this->pdo->inTransaction());
+        return $this->transaction !== null || ($this->pdo !== null && $this->pdo->inTransaction());
     }
 
     /**
@@ -238,8 +194,7 @@ final class PdoConnection implements ConnectionInterface
     public function disconnect(): void
     {
         $this->pdo = null;
-        $this->transactionDepth = 0;
-        $this->outerTransactionIsImmediate = false;
+        $this->transaction = null;
     }
 
     /**
@@ -315,6 +270,7 @@ final class PdoConnection implements ConnectionInterface
      */
     private function pdo(): \PDO
     {
+        $this->transaction?->assertActive();
         if ($this->pdo !== null) {
             return $this->pdo;
         }

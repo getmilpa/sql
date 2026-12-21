@@ -67,7 +67,44 @@ Start the outermost transaction with `immediateTransaction()`. Nested calls to e
 
 `ConnectionInterface::transaction()` keeps its existing API. Both methods restore the entry depth after a failed commit or savepoint release, so you can start the next transaction on the same connection.
 
-### 3. Versioned Schema Migrations
+### 3. Share the SQLite writer across repositories
+
+Use `Milpa\Sql\TransactionalRepository` for each `Milpa\Data\EntityInterface`
+type in the operation. Give every repository the **same connection object**.
+Each standalone write reserves its own writer. Use an outer
+`immediateTransaction()` to keep the decision and all writes together.
+
+```php
+use Milpa\Sql\PdoConnection;
+use Milpa\Sql\SqlConfig;
+use Milpa\Sql\TransactionalRepository;
+
+$db = PdoConnection::fromConfig(new SqlConfig('sqlite:' . $path, options: [PDO::ATTR_TIMEOUT => 5]));
+$left = new TransactionalRepository($db, LeftEntity::class);
+$right = new TransactionalRepository($db, RightEntity::class);
+
+$db->immediateTransaction(static function () use ($left, $right, $id, $change): void {
+    $before = $left->find($id) ?? throw new DomainException('Missing entity.');
+    [$after, $related] = $change($before);
+    $left->save($after);
+    $right->save($related);
+});
+```
+
+Here `$change` returns two entities of the respective types. Let exceptions
+escape to roll back the entire operation. The configured busy timeout is in
+seconds. Never promote a deferred transaction or mix independent connections.
+The database cannot roll back external side effects.
+
+The default table uses the same name and layout as `Milpa\Data\SqliteRepository`.
+An optional third argument selects a simple ASCII identifier outside SQLite's
+reserved `sqlite_` prefix. Use one entity class per table. Preserve the typed id
+when rehydrating. An update keeps its insertion position. Automatic ids are
+allocated inside `save()`. A standalone `nextId()` reserves nothing.
+Unfiltered `page([], $limit, $offset)` bounds the SQL read. Strict criteria
+in `query()` and `page()` require scanning the documents in PHP.
+
+### 4. Versioned Schema Migrations
 
 ```php
 use Milpa\Sql\MigrationRunner;
@@ -138,6 +175,7 @@ require a separate data restore.
 | `Milpa\Sql\SqlConfig` | Immutable PDO configuration with fail-closed DSN validation and password redaction |
 | `Milpa\Sql\ConnectionInterface` | Transactional SQL port (`query`, `fetchOne`, `fetchScalar`, `execute`, `transaction`) |
 | `Milpa\Sql\PdoConnection` | Lazy PDO implementation with ACID rollback, nested `SAVEPOINT` support and opt-in SQLite `immediateTransaction()` |
+| `Milpa\Sql\TransactionalRepository` | SQLite implementation of `RepositoryInterface` and `PagesResults` on a shared connection |
 | `Milpa\Sql\MigrationInterface` | Versioned, reversible SQL schema migration contract |
 | `Milpa\Sql\MigrationRunner` | Transactional migration executor (`status`, `migrate`, `rollback`) |
 | `Milpa\Sql\MigrationStatus` | Immutable snapshot of applied and pending migration versions |
