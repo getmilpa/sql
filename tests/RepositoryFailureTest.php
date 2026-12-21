@@ -63,12 +63,18 @@ final class RepositoryFailureTest extends TestCase
 
     #[TestWith([\stdClass::class])]
     #[TestWith([EntityInterface::class])]
+    #[TestWith([ChildEntityInterface::class])]
     public function testInvalidClassFromConfigurationIsRejected(string $class): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('entity class');
         $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
-        (new \ReflectionClass(TransactionalRepository::class))->newInstance($db, $class);
+
+        try {
+            (new \ReflectionClass(TransactionalRepository::class))->newInstance($db, $class);
+        } finally {
+            self::assertFalse($db->isConnected());
+        }
     }
 
     public function testWrongEntityIsRefusedBeforeOpeningPdo(): void

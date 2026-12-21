@@ -44,7 +44,7 @@ final readonly class TransactionalRepository implements RepositoryInterface, Pag
         if ($db->driverName() !== 'sqlite') {
             throw new \InvalidArgumentException('TransactionalRepository requires SQLite.');
         }
-        if (!is_subclass_of($entityClass, EntityInterface::class) || (new \ReflectionClass($entityClass))->isAbstract()) {
+        if (!class_exists($entityClass) || !is_subclass_of($entityClass, EntityInterface::class) || (new \ReflectionClass($entityClass))->isAbstract()) {
             throw new \InvalidArgumentException('Expected a concrete entity class.');
         }
 
