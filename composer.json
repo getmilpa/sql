@@ -23,6 +23,7 @@
     "require": {
         "php": ">=8.3",
         "milpa/command": ">=0.32 <1.0",
+        "milpa/data": ">=0.4.1 <1.0",
         "psr/container": "^2.0"
     },
     "suggest": {
@@ -58,6 +59,7 @@
                     "Milpa\\Sql\\SqlConfig",
                     "Milpa\\Sql\\ConnectionInterface",
                     "Milpa\\Sql\\PdoConnection",
+                    "Milpa\\Sql\\TransactionalRepository",
                     "Milpa\\Sql\\MigrationInterface",
                     "Milpa\\Sql\\MigrationRunner",
                     "Milpa\\Sql\\MigrationStatus",
@@ -73,7 +75,7 @@
                 "provides": [
                     "persistence.sql"
                 ],
-                "briefing": "milpa/sql is an autoloaded library. In plugin boot(), register Milpa\\Sql\\ConnectionInterface::class with PdoConnection::fromConfig(SqlConfig::sqliteFile($path)) or SqlConfig::fromArray($cfg) wrapped in PdoConnection. Use SqlConfig::sqliteMemory() for tests. Register Milpa\\Sql\\MigrationProviderInterface::class to return a list of MigrationInterface instances from migrations(). Optionally register Milpa\\Sql\\MigrationRunner::class for a custom tracking table. Run db:status to inspect applied and pending versions, db:migrate to apply pending migrations, and db:rollback with a positive integer steps (default 1) to undo the latest migrations.",
+                "briefing": "Autoloaded milpa/sql (no plugin requires). In Milpa\\Sql, $db=PdoConnection::fromConfig(SqlConfig::sqliteFile($path)). Bind ConnectionInterface and MigrationProviderInterface for db:status, db:migrate, db:rollback. For SQLite, new TransactionalRepository($db, Entity::class) implements Milpa\\Data\\RepositoryInterface and PagesResults. Share $db across repositories. Put reads and writes inside $db->immediateTransaction(fn() => ...). Nested calls use savepoints. Throw to roll back.",
                 "contracts": {
                     "persistence.sql": "Milpa\\Sql\\ConnectionInterface"
                 }

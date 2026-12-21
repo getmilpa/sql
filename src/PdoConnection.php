@@ -146,11 +146,11 @@ final class PdoConnection implements ConnectionInterface
 
         try {
             $result = $callback($this);
-            $frame->finish($pdo, rollback: false);
+            $frame->finish($pdo);
 
             return $result;
         } catch (\Throwable $error) {
-            $frame->finish($pdo, rollback: true);
+            $frame->finish($pdo, $error);
 
             throw $error;
         } finally {
@@ -270,6 +270,7 @@ final class PdoConnection implements ConnectionInterface
      */
     private function pdo(): \PDO
     {
+        $this->transaction?->assertActive();
         if ($this->pdo !== null) {
             return $this->pdo;
         }

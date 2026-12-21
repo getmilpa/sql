@@ -1,25 +1,59 @@
 ---
 name: sql
-description: Execute parameterized transactional SQL queries, ACID rollbacks with nested savepoints, and versioned schema migrations using milpa/sql.
+description: Use a shared SQLite writer, document repositories, parameterized PDO queries, nested savepoints and versioned migrations with milpa/sql.
 ---
 
 # Using `milpa/sql`
 
-`milpa/sql` is an opt-in transactional SQL capability (`Milpa\Sql\*`) decoupled from document repositories (`milpa/data`).
+Composer autoloads `Milpa\Sql` and `Milpa\Data`. Leave both out of plugin `requires`.
+Register a single `PdoConnection` in plugin `boot()` and share the instance across
+the repositories participating in a write.
 
-## Core Pattern
+## SQLite documents
 
-1. Build configuration via `Milpa\Sql\SqlConfig::sqliteMemory()`, `SqlConfig::sqliteFile($path)`, or `SqlConfig::fromArray($config)`.
-2. Construct `Milpa\Sql\PdoConnection::fromConfig($config)` — PDO is never instantiated until the first query runs.
-3. Wrap multi-statement mutations inside `$db->transaction(fn (ConnectionInterface $tx) => ...)`; nested `transaction()` calls automatically use SQL `SAVEPOINT` frames.
-4. Define schema evolution with `Milpa\Sql\MigrationInterface` and apply or revert via `Milpa\Sql\MigrationRunner($db, $table)`.
+```php
+use Milpa\Sql\PdoConnection;
+use Milpa\Sql\SqlConfig;
+use Milpa\Sql\TransactionalRepository;
 
-## Database operations
+$db = PdoConnection::fromConfig(new SqlConfig('sqlite:' . $path, options: [PDO::ATTR_TIMEOUT => 5]));
+$first = new TransactionalRepository($db, FirstEntity::class);
+$second = new TransactionalRepository($db, SecondEntity::class);
 
-Enable `milpa/sql` with `capabilities:enable` or declare `Milpa\Sql\Operations\DbOperations` in `config/operations.php`. In plugin `boot()`, bind `ConnectionInterface::class` and `MigrationProviderInterface::class`. The provider's `migrations()` returns a list of `MigrationInterface`. Bind a custom `MigrationRunner` if the application uses its own tracking table. Check `db:status` before `db:migrate` or `db:rollback`. The latter accepts positive integer `steps` and defaults to one version.
+$db->immediateTransaction(static function () use ($first, $second, $id, $change): void {
+    $current = $first->find($id) ?? throw new DomainException('Missing entity.');
+    [$updated, $related] = $change($current);
+    $first->save($updated);
+    $second->save($related);
+});
+```
 
-## Invariants
+Both classes implement `Milpa\Data\EntityInterface`. Keep the stored `id` and its
+type in `fromArray()`. The default table follows `Milpa\Data\SqliteRepository`.
+The optional third argument is a trusted simple table name. Use distinct names
+for independent collections of the same class.
 
-- Never concatenate user input into SQL strings; always pass bound parameters to `query()`, `fetchOne()`, `fetchScalar()`, or `execute()`.
-- Setting `enabled: false` on `SqlConfig` keeps PDO unloaded and fails closed with `SqlDisabledException` on any query attempt.
-- Each migration runs inside its own transaction and rolls back cleanly on error without recording a partial version.
+- `find($id)` returns an entity or `null`. `save($entity)` returns its id and
+  allocates one under the writer lock for a null id. `nextId()` only previews it.
+- `delete($id)` tolerates absence. `all()` keeps insertion order across updates.
+  `query($criteria)` uses strict equality. `page($criteria, $limit, $offset = 0)`
+  bounds an unfiltered page in SQL. Filtered pages scan the documents first.
+- Start `immediateTransaction()` **before reading**. It acquires the SQLite
+  writer or raises `PDOException` before the callback. The timeout above is
+  five seconds. If retrying, retry the entire operation. Throw to roll back.
+  Nested transactions use savepoints. A deferred outer `transaction()` cannot
+  be promoted. Separate connections cannot share a transaction.
+
+## SQL and migrations
+
+Use `SqlConfig::sqliteMemory()` for tests, `SqlConfig::sqliteFile($path)` for a file
+or `SqlConfig::fromArray($config)`. Construction opens nothing. With `enabled: false`
+storage access throws `SqlDisabledException`. Bind values in `query()`, `fetchOne()`,
+`fetchScalar()` and `execute()`. Other drivers use `transaction()` for raw SQL.
+
+Enable `milpa/sql` with `capabilities:enable` or declare `Milpa\Sql\Operations\DbOperations`
+in `config/operations.php`. Bind `ConnectionInterface::class` and
+`MigrationProviderInterface::class`. The provider's `migrations()` returns a list of
+`MigrationInterface`. Bind a custom `MigrationRunner` for a different tracking table.
+Inspect `db:status` before `db:migrate` or `db:rollback`. The latter accepts positive
+integer `steps` and defaults to one version. Each migration has its own transaction.

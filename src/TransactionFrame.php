@@ -20,14 +20,16 @@ namespace Milpa\Sql;
  *
  * @internal
  */
-final readonly class TransactionFrame
+final class TransactionFrame
 {
-    private bool $immediate;
+    private ?\Throwable $aborted = null;
 
-    private int $level;
+    private readonly bool $immediate;
+
+    private readonly int $level;
 
     /** Reject unsupported reservations before the connection opens its lazy handle. */
-    public function __construct(PdoConnection $connection, public ?self $parent, bool $immediate)
+    public function __construct(PdoConnection $connection, public readonly ?self $parent, bool $immediate)
     {
         if ($immediate && $connection->driverName() !== 'sqlite') {
             throw new \LogicException('Immediate transactions require SQLite.');
@@ -52,23 +54,52 @@ final readonly class TransactionFrame
         }
     }
 
-    /** SQLite keeps a savepoint after rolling back to it. Release it on either path. */
-    public function finish(\PDO $pdo, bool $rollback): void
+    /** Block accidental autocommit if a caller catches an error that ended the entire unit. */
+    public function assertActive(): void
     {
+        if ($this->aborted !== null) {
+            throw $this->aborted;
+        }
+    }
+
+    /** Complete this frame, propagating a database-wide abort even if the callback returned. */
+    public function finish(\PDO $pdo, ?\Throwable $failure = null): void
+    {
+        if ($failure === null) {
+            $this->assertActive();
+        }
+
         if ($this->parent !== null) {
-            if ($rollback) {
-                $pdo->exec('ROLLBACK TO SAVEPOINT milpa_sp_' . $this->level);
-            }
-            $pdo->exec('RELEASE SAVEPOINT milpa_sp_' . $this->level);
+            $this->finishSavepoint($pdo, $this->parent, $failure);
         } elseif ($this->immediate) {
-            $this->finishImmediate($pdo, $rollback);
+            $this->finishImmediate($pdo, $failure !== null);
         } elseif ($pdo->inTransaction()) {
-            if ($rollback) {
+            if ($failure !== null) {
                 $pdo->rollBack();
             } else {
                 $pdo->commit();
             }
         }
+    }
+
+    /** SQLite keeps a savepoint after ROLLBACK TO, but RAISE(ROLLBACK) removes every frame. */
+    private function finishSavepoint(\PDO $pdo, self $parent, ?\Throwable $failure): void
+    {
+        $name = 'milpa_sp_' . $this->level;
+        if ($failure !== null) {
+            try {
+                $pdo->exec('ROLLBACK TO SAVEPOINT ' . $name);
+            } catch (\PDOException $error) {
+                if (!$this->immediate || ($error->errorInfo[2] ?? null) !== 'no such savepoint: ' . $name) {
+                    throw $error;
+                }
+
+                $parent->aborted = $failure;
+
+                return;
+            }
+        }
+        $pdo->exec('RELEASE SAVEPOINT ' . $name);
     }
 
     /** PHP 8.3 PDO SQLite only tracks transactions opened through beginTransaction(). */
