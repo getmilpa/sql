@@ -161,6 +161,26 @@ final class TransactionTest extends TestCase
         self::assertFalse($db->inTransaction());
     }
 
+    /** A borrowed handle may have an owner outside this wrapper. */
+    public function testAnExistingPdoTransactionCannotBePromotedOrEndedByTheWrapper(): void
+    {
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->beginTransaction();
+        $db = PdoConnection::fromPdo($pdo);
+
+        try {
+            $db->immediateTransaction(static fn (): int => 0);
+            self::fail('Expected promotion of the borrowed transaction to fail.');
+        } catch (\LogicException $error) {
+            self::assertStringContainsString('deferred', $error->getMessage());
+        }
+
+        self::assertTrue($db->inTransaction());
+        $pdo->rollBack();
+        self::assertFalse($db->inTransaction());
+        self::assertSame(7, $db->immediateTransaction(static fn (): int => 7));
+    }
+
     public function testOtherDriversAreRejectedWithoutOpeningAConnection(): void
     {
         $db = PdoConnection::fromConfig(new SqlConfig('pgsql:dbname=unused'));
