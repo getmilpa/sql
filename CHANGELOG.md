@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/getmilpa/sql/compare/v0.2.2...v0.3.0) (2026-12-21)
+
+
+### Features
+
+* **sql:** share one SQLite writer across document repositories ([#12](https://github.com/getmilpa/sql/issues/12)) ([e14142a](https://github.com/getmilpa/sql/commit/e14142a1cf34fd9aae4f6bc37e6a7770f45a2710))
+
 ## [0.2.2](https://github.com/getmilpa/sql/compare/v0.2.1...v0.2.2) (2026-12-20)
 
 
