@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/getmilpa/sql/compare/v0.3.0...v0.3.1) (2026-12-24)
+
+
+### Documentation & Release Hygiene
+
+* **sql:** recommend dedicated `var/db/app.sqlite` directory and `storage` declaration for confined house SQLite migrations across `composer.json` briefing, `skills/sql/SKILL.md`, `README.md`, and `SqlConfig::sqliteFile()` ([#15](https://github.com/getmilpa/sql/pull/15)) ([8eed678](https://github.com/getmilpa/sql/commit/8eed6789e722807672a415b6e0b9b923a9191d97))
+* **release:** keep `release-please` PR-only for manual GPG-signed tags ([#16](https://github.com/getmilpa/sql/pull/16)) ([899fdb0](https://github.com/getmilpa/sql/commit/899fdb032e8f612543ff2a1cc4adbc407d6c3648))
+
 ## [0.3.0](https://github.com/getmilpa/sql/compare/v0.2.2...v0.3.0) (2026-12-21)
 
 
