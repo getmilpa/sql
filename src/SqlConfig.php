@@ -47,6 +47,10 @@ final readonly class SqlConfig
 
     /**
      * Convenience configuration for a file-backed SQLite database.
+     *
+     * For house-local databases, keep the file inside a dedicated subdirectory (such as
+     * `var/db/app.sqlite`) rather than directly in shared `var/`, so confined house work can
+     * mount the database directory for migrations without exposing shared house records.
      */
     public static function sqliteFile(string $path, bool $enabled = true): self
     {

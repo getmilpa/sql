@@ -16,6 +16,7 @@ use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
 use Milpa\Sql\TransactionalRepository;
 
+$path = $root . '/var/db/app.sqlite'; // Dedicated directory under var/, never var/*.sqlite directly
 $db = PdoConnection::fromConfig(new SqlConfig('sqlite:' . $path, options: [PDO::ATTR_TIMEOUT => 5]));
 $first = new TransactionalRepository($db, FirstEntity::class);
 $second = new TransactionalRepository($db, SecondEntity::class);
@@ -50,6 +51,12 @@ Use `SqlConfig::sqliteMemory()` for tests, `SqlConfig::sqliteFile($path)` for a 
 or `SqlConfig::fromArray($config)`. Construction opens nothing. With `enabled: false`
 storage access throws `SqlDisabledException`. Bind values in `query()`, `fetchOne()`,
 `fetchScalar()` and `execute()`. Other drivers use `transaction()` for raw SQL.
+
+Keep house SQLite files in a dedicated subdirectory under `var/` (for example
+`var/db/app.sqlite`, never directly in shared `var/`) and declare `storage`
+(`driver: sqlite`, `path: var/db/app.sqlite`). SQLite writes journals alongside the
+database file, so confined house work can mount that dedicated directory and run
+`db:migrate` / `db:rollback` without opening shared `var/` or requesting manual approval.
 
 Enable `milpa/sql` with `capabilities:enable` or declare `Milpa\Sql\Operations\DbOperations`
 in `config/operations.php`. Bind `ConnectionInterface::class` and
