@@ -79,6 +79,7 @@ use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
 use Milpa\Sql\TransactionalRepository;
 
+$path = $root . '/var/db/app.sqlite';
 $db = PdoConnection::fromConfig(new SqlConfig('sqlite:' . $path, options: [PDO::ATTR_TIMEOUT => 5]));
 $left = new TransactionalRepository($db, LeftEntity::class);
 $right = new TransactionalRepository($db, RightEntity::class);
@@ -130,6 +131,7 @@ use Milpa\Sql\MigrationProviderInterface;
 use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
 
+$path = $root . '/var/db/app.sqlite';
 $db = PdoConnection::fromConfig(SqlConfig::sqliteFile($path));
 $container->registerService(ConnectionInterface::class, $db);
 $container->registerService(MigrationProviderInterface::class, new class implements MigrationProviderInterface {
@@ -148,6 +150,10 @@ errors still surface to the caller.
 For a plain `sqlite:<path>` that does not yet exist, status leaves PDO closed
 and creates neither the file nor its parents. The first real connection
 creates missing directories with mode `0775` subject to the process umask.
+Keep the database inside a dedicated subdirectory such as `var/db/app.sqlite`
+(never directly inside shared `var/`) and declare `storage` (`driver: sqlite`,
+`path: var/db/app.sqlite`) so confined house work can mount that directory for
+`db:migrate` and `db:rollback` without exposing shared house records in `var/`.
 Keep the directory under application control. The driver rejects symbolic
 links in the path. Memory connections and SQLite `file:` URIs use PDO directly.
 

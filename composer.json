@@ -75,7 +75,7 @@
                 "provides": [
                     "persistence.sql"
                 ],
-                "briefing": "Autoloaded milpa/sql (no plugin requires). In Milpa\\Sql, $db=PdoConnection::fromConfig(SqlConfig::sqliteFile($path)). Bind ConnectionInterface and MigrationProviderInterface for db:status, db:migrate, db:rollback. For SQLite, new TransactionalRepository($db, Entity::class) implements Milpa\\Data\\RepositoryInterface and PagesResults. Share $db across repositories. Put reads and writes inside $db->immediateTransaction(fn() => ...). Nested calls use savepoints. Throw to roll back.",
+                "briefing": "Autoloaded milpa/sql (no plugin requires). In Milpa\\Sql, $db=PdoConnection::fromConfig(SqlConfig::sqliteFile($path)). Keep house SQLite files in a dedicated subdirectory such as var/db/app.sqlite and declare storage (driver: sqlite, path: var/db/app.sqlite) so confined house work runs db:migrate and db:rollback without opening shared var/. Bind ConnectionInterface and MigrationProviderInterface for db:status, db:migrate, db:rollback. For SQLite, new TransactionalRepository($db, Entity::class) implements Milpa\\Data\\RepositoryInterface and PagesResults. Share $db across repositories. Put reads and writes inside $db->immediateTransaction(fn() => ...). Nested calls use savepoints. Throw to roll back.",
                 "contracts": {
                     "persistence.sql": "Milpa\\Sql\\ConnectionInterface"
                 }
