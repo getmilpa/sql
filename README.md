@@ -207,6 +207,10 @@ the contract to register. The CLI, TUI and MCP share these operations.
 | `php bin/coa db:migrate --sign --json` | Apply pending migrations in version order. Requires `db:migrate`. |
 | `php bin/coa db:rollback --steps=2 --sign --json` | Revert the latest two versions. Requires `db:rollback`. |
 
+`db:status` and `db:migrate` take no input: any other flag, `--dry-run` included, is
+refused and nothing runs. `db:status` is the rehearsal: it lists what `db:migrate`
+would apply.
+
 `steps` defaults to 1 and accepts positive integers. Check the migration's
 `down()` implementation before rollback. Reverting a schema change can
 require a separate data restore.

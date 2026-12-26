@@ -34,6 +34,7 @@
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.75",
+        "milpa/console": ">=0.27 <1.0",
         "milpa/core": ">=0.15 <1.0",
         "phpstan/phpdoc-parser": "^2.3",
         "phpstan/phpstan": "^2.1",
