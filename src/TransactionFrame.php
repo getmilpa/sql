@@ -45,12 +45,16 @@ final class TransactionFrame
     /** Reserve the SQLite writer before the first read when the caller requests it. */
     public function begin(\PDO $pdo): void
     {
-        if ($this->parent !== null) {
-            $pdo->exec('SAVEPOINT milpa_sp_' . $this->level);
-        } elseif ($this->immediate) {
-            $pdo->exec('BEGIN IMMEDIATE');
-        } else {
-            $pdo->beginTransaction();
+        try {
+            if ($this->parent !== null) {
+                $pdo->exec('SAVEPOINT milpa_sp_' . $this->level);
+            } elseif ($this->immediate) {
+                $pdo->exec('BEGIN IMMEDIATE');
+            } else {
+                $pdo->beginTransaction();
+            }
+        } catch (\PDOException $error) {
+            throw PdoFailure::translate($error);
         }
     }
 
@@ -69,16 +73,20 @@ final class TransactionFrame
             $this->assertActive();
         }
 
-        if ($this->parent !== null) {
-            $this->finishSavepoint($pdo, $this->parent, $failure);
-        } elseif ($this->immediate) {
-            $this->finishImmediate($pdo, $failure !== null);
-        } elseif ($pdo->inTransaction()) {
-            if ($failure !== null) {
-                $pdo->rollBack();
-            } else {
-                $pdo->commit();
+        try {
+            if ($this->parent !== null) {
+                $this->finishSavepoint($pdo, $this->parent, $failure);
+            } elseif ($this->immediate) {
+                $this->finishImmediate($pdo, $failure !== null);
+            } elseif ($pdo->inTransaction()) {
+                if ($failure !== null) {
+                    $pdo->rollBack();
+                } else {
+                    $pdo->commit();
+                }
             }
+        } catch (\PDOException $error) {
+            throw PdoFailure::translate($error);
         }
     }
 

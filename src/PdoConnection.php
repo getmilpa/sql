@@ -115,9 +115,10 @@ final class PdoConnection implements ConnectionInterface
      * Reserves the SQLite writer before the callback runs, so contention is resolved before any reads.
      * Nested calls use savepoints while the outermost transaction holds this reservation.
      *
-     * @throws \LogicException for other drivers or when the outer transaction was deferred
-     * @throws \PDOException   if SQLite cannot acquire the writer or complete transaction control
-     * @throws \Throwable      if the callback fails
+     * @throws \LogicException      for other drivers or when the outer transaction was deferred
+     * @throws StorageBusyException if the database is locked
+     * @throws \PDOException        for other transaction control failures
+     * @throws \Throwable           if the callback fails
      *
      * @template T
      *
@@ -210,7 +211,7 @@ final class PdoConnection implements ConnectionInterface
 
             return $stmt;
         } catch (\PDOException $error) {
-            throw new SqlException('SQL statement failed: ' . $error->getMessage(), (int) $error->getCode(), $error);
+            throw PdoFailure::translate($error, 'SQL statement failed: ');
         }
     }
 
@@ -287,14 +288,18 @@ final class PdoConnection implements ConnectionInterface
         ] + $this->config->options;
 
         try {
-            $this->pdo = new \PDO(
+            $pdo = new \PDO(
                 $this->config->dsn,
                 $this->config->username,
                 $this->config->password,
                 $options,
             );
+            if ($this->config->busyTimeoutMs !== null && $this->config->driverPrefix() === 'sqlite') {
+                $pdo->exec('PRAGMA busy_timeout = ' . $this->config->busyTimeoutMs);
+            }
+            $this->pdo = $pdo;
         } catch (\PDOException $error) {
-            throw new SqlException('Failed to open PDO connection: ' . $error->getMessage(), (int) $error->getCode(), $error);
+            throw PdoFailure::translate($error, 'Failed to open PDO connection: ');
         }
 
         return $this->pdo;

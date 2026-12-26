@@ -31,7 +31,11 @@ final readonly class SqlConfig
         public ?string $password = null,
         public array $options = [],
         public bool $enabled = true,
+        public ?int $busyTimeoutMs = null,
     ) {
+        if ($busyTimeoutMs !== null && $busyTimeoutMs < 0) {
+            throw new \InvalidArgumentException('The SQLite busy timeout must be non-negative.');
+        }
         if (trim($dsn) === '' || !str_contains($dsn, ':')) {
             throw new \InvalidArgumentException('SQL DSN must be a non-empty PDO DSN containing a driver prefix (e.g. "sqlite::memory:").');
         }
@@ -40,9 +44,9 @@ final readonly class SqlConfig
     /**
      * Convenience configuration for an ephemeral in-memory SQLite database.
      */
-    public static function sqliteMemory(bool $enabled = true): self
+    public static function sqliteMemory(bool $enabled = true, ?int $busyTimeoutMs = null): self
     {
-        return new self(dsn: 'sqlite::memory:', enabled: $enabled);
+        return new self(dsn: 'sqlite::memory:', enabled: $enabled, busyTimeoutMs: $busyTimeoutMs);
     }
 
     /**
@@ -52,14 +56,14 @@ final readonly class SqlConfig
      * `var/db/app.sqlite`) rather than directly in shared `var/`, so confined house work can
      * mount the database directory for migrations without exposing shared house records.
      */
-    public static function sqliteFile(string $path, bool $enabled = true): self
+    public static function sqliteFile(string $path, bool $enabled = true, ?int $busyTimeoutMs = null): self
     {
         $trimmed = trim($path);
         if ($trimmed === '') {
             throw new \InvalidArgumentException('SQLite file path cannot be empty.');
         }
 
-        return new self(dsn: 'sqlite:' . $trimmed, enabled: $enabled);
+        return new self(dsn: 'sqlite:' . $trimmed, enabled: $enabled, busyTimeoutMs: $busyTimeoutMs);
     }
 
     /**
@@ -82,6 +86,7 @@ final readonly class SqlConfig
             password: \is_string($config['password'] ?? null) ? $config['password'] : null,
             options: \is_array($options) ? array_filter($options, 'is_int', \ARRAY_FILTER_USE_KEY) : [],
             enabled: \is_bool($config['enabled'] ?? null) ? $config['enabled'] : true,
+            busyTimeoutMs: \is_int($config['busyTimeoutMs'] ?? null) ? $config['busyTimeoutMs'] : null,
         );
     }
 
@@ -117,6 +122,7 @@ final readonly class SqlConfig
             'password' => $this->password === null ? null : '[REDACTED]',
             'options' => $this->options,
             'enabled' => $this->enabled,
+            'busyTimeoutMs' => $this->busyTimeoutMs,
         ];
     }
 }
