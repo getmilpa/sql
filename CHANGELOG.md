@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/getmilpa/sql/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **operations:** refuse unknown flags on db:status and db:migrate ([#22](https://github.com/getmilpa/sql/issues/22)) ([7dc20be](https://github.com/getmilpa/sql/commit/7dc20bef5ec0ef4c5553795ee8d5ffeaeabc4de7))
+
 ## [0.4.0](https://github.com/getmilpa/sql/compare/v0.3.1...v0.4.0) (2026-12-26)
 
 
