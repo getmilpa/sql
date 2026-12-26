@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/getmilpa/sql/compare/v0.3.1...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* add StorageBusyException and atomic SqliteIdempotentLedger ([#20](https://github.com/getmilpa/sql/issues/20)) ([c415dab](https://github.com/getmilpa/sql/commit/c415dabcc193a70ae25ccb60fd7d44626ed8eac1))
+
 ## [0.3.1](https://github.com/getmilpa/sql/compare/v0.3.0...v0.3.1) (2026-12-24)
 
 
