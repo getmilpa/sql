@@ -48,7 +48,7 @@ $db->transaction(static function (ConnectionInterface $tx): void {
 
 ### 2. Reserve the SQLite writer before reading
 
-Use `PdoConnection::immediateTransaction()` for a read followed by a decision to write. SQLite obtains the writer reservation before the callback starts. If it cannot acquire that reservation within the connection's busy timeout, the call throws `PDOException` and the callback never runs.
+Use `PdoConnection::immediateTransaction()` for a read followed by a decision to write. SQLite obtains the writer reservation before the callback starts. If it cannot acquire that reservation within the connection's busy timeout, the call throws `Milpa\Sql\StorageBusyException` and the callback never runs.
 
 ```php
 $reserved = $db->immediateTransaction(static function (PdoConnection $tx): bool {
@@ -64,6 +64,16 @@ $reserved = $db->immediateTransaction(static function (PdoConnection $tx): bool 
 ```
 
 Start the outermost transaction with `immediateTransaction()`. Nested calls to either method then use savepoints. Other drivers and attempts to promote an existing deferred transaction throw `LogicException` before the callback runs.
+
+Set `SqlConfig::sqliteFile($path, busyTimeoutMs: 0)` to fail immediately on a
+lock. A non-negative millisecond value overrides PDO's timeout at each open.
+The default `null` preserves PDO's settings.
+
+A lock can also block a statement or the final commit. Catch
+`StorageBusyException` outside the transaction and retry the entire operation
+when it is safe to do so. Use `$error->retryAfterSeconds` (default `1`) for
+an HTTP 503 response. The original PDO exception remains available through
+`getPrevious()`. Other transaction control errors still throw `PDOException`.
 
 `ConnectionInterface::transaction()` keeps its existing API. Both methods restore the entry depth after a failed commit or savepoint release, so you can start the next transaction on the same connection.
 
@@ -93,8 +103,8 @@ $db->immediateTransaction(static function () use ($left, $right, $id, $change): 
 ```
 
 Here `$change` returns two entities of the respective types. Let exceptions
-escape to roll back the entire operation. The configured busy timeout is in
-seconds. Never promote a deferred transaction or mix independent connections.
+escape to roll back the entire operation. PDO accepts `ATTR_TIMEOUT` in seconds.
+Never promote a deferred transaction or mix independent connections.
 The database cannot roll back external side effects.
 
 The default table uses the same name and layout as `Milpa\Data\SqliteRepository`.
@@ -187,6 +197,7 @@ require a separate data restore.
 | `Milpa\Sql\MigrationStatus` | Immutable snapshot of applied and pending migration versions |
 | `Milpa\Sql\MigrationReport` | Immutable summary of executed, skipped, and rolled-back migrations |
 | `Milpa\Sql\SqlException` | Base runtime exception wrapping PDO statement or connection failures |
+| `Milpa\Sql\StorageBusyException` | Retryable contention with a positive retry delay in seconds |
 | `Milpa\Sql\SqlDisabledException` | Fail-closed refusal when querying a disabled `SqlConfig` |
 | `Milpa\Sql\MigrationException` | Fail-closed refusal for invalid tables, duplicate versions, or failed migrations |
 

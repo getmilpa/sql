@@ -17,6 +17,7 @@ namespace Milpa\Sql\Tests;
 use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
 use Milpa\Sql\SqlException;
+use Milpa\Sql\StorageBusyException;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
@@ -60,12 +61,12 @@ final class TransactionTest extends TestCase
         $file = tempnam(sys_get_temp_dir(), 'milpa-sql-');
         self::assertIsString($file);
         $first = PdoConnection::fromConfig(SqlConfig::sqliteFile($file));
-        $second = PdoConnection::fromConfig(SqlConfig::sqliteFile($file));
+        $second = PdoConnection::fromConfig(SqlConfig::sqliteFile($file, busyTimeoutMs: 0));
 
         try {
             $first->execute('CREATE TABLE inventory (quantity INTEGER)');
             $first->execute('INSERT INTO inventory VALUES (1)');
-            $second->execute('PRAGMA busy_timeout = 0');
+            self::assertSame(0, $second->fetchScalar('PRAGMA busy_timeout'));
 
             $result = $first->immediateTransaction(static function (PdoConnection $writer) use ($second): int {
                 self::assertTrue($writer->inTransaction());
@@ -75,10 +76,20 @@ final class TransactionTest extends TestCase
                         $entered = true;
                     });
                     self::fail('The competing writer must encounter contention before entering its callback.');
-                } catch (\PDOException $error) {
+                } catch (StorageBusyException $error) {
                     self::assertStringContainsString('database is locked', $error->getMessage());
+                    self::assertSame(1, $error->retryAfterSeconds);
+                    self::assertInstanceOf(\PDOException::class, $error->getPrevious());
                 }
                 self::assertFalse($entered);
+                try {
+                    $second->execute('UPDATE inventory SET quantity = 2');
+                    self::fail('A competing statement must report the same contention.');
+                } catch (StorageBusyException $error) {
+                    self::assertSame(1, $error->retryAfterSeconds);
+                    self::assertInstanceOf(\PDOException::class, $error->getPrevious());
+                    self::assertSame(5, $error->getPrevious()->errorInfo[1] ?? null);
+                }
                 self::assertFalse($second->inTransaction());
                 self::assertSame(1, $writer->execute('UPDATE inventory SET quantity = 0'));
                 self::assertSame(1, $second->fetchScalar('SELECT quantity FROM inventory'));

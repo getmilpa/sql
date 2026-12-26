@@ -59,6 +59,7 @@
                     "Milpa\\Sql\\SqlConfig",
                     "Milpa\\Sql\\ConnectionInterface",
                     "Milpa\\Sql\\PdoConnection",
+                    "Milpa\\Sql\\StorageBusyException",
                     "Milpa\\Sql\\TransactionalRepository",
                     "Milpa\\Sql\\MigrationInterface",
                     "Milpa\\Sql\\MigrationRunner",
