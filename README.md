@@ -115,7 +115,36 @@ allocated inside `save()`. A standalone `nextId()` reserves nothing.
 Unfiltered `page([], $limit, $offset)` bounds the SQL read. Strict criteria
 in `query()` and `page()` require scanning the documents in PHP.
 
-### 4. Versioned Schema Migrations
+### 4. Commit a receipt with the business change
+
+Use a stable scope such as a tenant and operation. Supply the same digest for
+equivalent requests. A key reused with another digest in that scope raises
+`IdempotencyConflictException` before the callback runs.
+
+```php
+use Milpa\Sql\PdoConnection;
+use Milpa\Sql\SqliteIdempotentLedger;
+
+$ledger = new SqliteIdempotentLedger($db);
+$result = $ledger->runOnce($scope, $key, $digest, static function (PdoConnection $tx) use ($sku): array {
+    $tx->execute('INSERT INTO orders (sku) VALUES (:sku)', ['sku' => $sku]);
+
+    return ['orderId' => $tx->lastInsertId()];
+});
+```
+
+The first call returns `$result->replayed === false`. After a successful
+commit, a matching retry returns the saved `$result->value` with
+`replayed === true`, even on a new connection. Both paths decode JSON objects
+as associative arrays. The default table is `milpa_idempotency_ledger`.
+
+The ledger takes the SQLite writer reservation before looking up a key.
+Callback, JSON and receipt failures roll back the writes together. When
+nested in an immediate transaction, the outer commit determines durability.
+Use the supplied connection for every write. External effects such as email
+or remote API calls are outside this transaction.
+
+### 5. Versioned Schema Migrations
 
 ```php
 use Milpa\Sql\MigrationRunner;
@@ -192,6 +221,9 @@ require a separate data restore.
 | `Milpa\Sql\ConnectionInterface` | Transactional SQL port (`query`, `fetchOne`, `fetchScalar`, `execute`, `transaction`) |
 | `Milpa\Sql\PdoConnection` | Lazy PDO implementation with ACID rollback, nested `SAVEPOINT` support and opt-in SQLite `immediateTransaction()` |
 | `Milpa\Sql\TransactionalRepository` | SQLite implementation of `RepositoryInterface` and `PagesResults` on a shared connection |
+| `Milpa\Sql\SqliteIdempotentLedger` | Stores a result in the transaction that produced it |
+| `Milpa\Sql\IdempotentResult` | JSON value and replay flag |
+| `Milpa\Sql\IdempotencyConflictException` | Same scope and key with a different request digest |
 | `Milpa\Sql\MigrationInterface` | Versioned, reversible SQL schema migration contract |
 | `Milpa\Sql\MigrationRunner` | Transactional migration executor (`status`, `migrate`, `rollback`) |
 | `Milpa\Sql\MigrationStatus` | Immutable snapshot of applied and pending migration versions |

@@ -40,10 +40,21 @@ for independent collections of the same class.
   `query($criteria)` uses strict equality. `page($criteria, $limit, $offset = 0)`
   bounds an unfiltered page in SQL. Filtered pages scan the documents first.
 - Start `immediateTransaction()` **before reading**. It acquires the SQLite
-  writer or raises `PDOException` before the callback. The timeout above is
-  five seconds. If retrying, retry the entire operation. Throw to roll back.
+  writer or raises `StorageBusyException` on contention before the callback.
+  The timeout above is five seconds. Set `busyTimeoutMs: 0` on
+  `SqlConfig::sqliteFile()` to fail immediately. Retry the entire operation
+  if safe, including when contention occurs at commit. Throw to roll back.
   Nested transactions use savepoints. A deferred outer `transaction()` cannot
   be promoted. Separate connections cannot share a transaction.
+
+## Commit a receipt with the business writes
+
+Call `(new SqliteIdempotentLedger($db))->runOnce($scope, $key, $digest, $work)`.
+Use the supplied `PdoConnection` for all writes in `$work` and return a JSON
+value. The resulting `IdempotentResult` exposes `value` and `replayed`.
+A matching retry skips the callback. A different digest for that key in
+the same scope raises `IdempotencyConflictException`. External effects cannot
+roll back with the database.
 
 ## SQL and migrations
 
