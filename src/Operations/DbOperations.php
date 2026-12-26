@@ -36,6 +36,12 @@ final readonly class DbOperations implements CommandProvider
 {
     private const SURFACES = ['cli', 'tui', 'mcp'];
 
+    /**
+     * The input of a command that takes none, closed. Left undeclared, a flag it does not have reached a handler that
+     * reads no input, and `db:migrate --dry-run` migrated.
+     */
+    private const NO_INPUT = ['type' => 'object', 'properties' => [], 'required' => [], 'additionalProperties' => false];
+
     /** Keep discovery independent of the application's database configuration. */
     public function __construct(private ContainerInterface $container)
     {
@@ -53,6 +59,7 @@ final readonly class DbOperations implements CommandProvider
                 name: 'db:status',
                 description: 'List applied and pending migration versions.',
                 handler: $this->status(...),
+                inputSchema: self::NO_INPUT,
                 surfaces: self::SURFACES,
                 effects: EffectProfile::readOnly(),
             ),
@@ -60,6 +67,7 @@ final readonly class DbOperations implements CommandProvider
                 name: 'db:migrate',
                 description: 'Apply all pending migrations in version order.',
                 handler: $this->migrate(...),
+                inputSchema: self::NO_INPUT,
                 mutating: true,
                 scopes: ['db:migrate'],
                 surfaces: self::SURFACES,
