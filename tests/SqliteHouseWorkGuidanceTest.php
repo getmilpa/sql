@@ -46,4 +46,16 @@ final class SqliteHouseWorkGuidanceTest extends TestCase
         self::assertStringContainsString('var/db/app.sqlite', $readme);
         self::assertStringContainsString('driver: sqlite', $readme);
     }
+
+    public function testIdempotentLedgerGuidanceShowsSameConnectionWritesAndReplayBranch(): void
+    {
+        $skill = (string) file_get_contents(self::repoRoot() . '/skills/sql/SKILL.md');
+        self::assertStringContainsString('new TransactionalRepository($tx,', $skill);
+        self::assertStringContainsString('if ($result->replayed)', $skill);
+
+        $doc = (new \ReflectionMethod(\Milpa\Sql\SqliteIdempotentLedger::class, 'runOnce'))->getDocComment();
+        self::assertIsString($doc);
+        self::assertStringContainsString('new TransactionalRepository($tx,', $doc);
+        self::assertStringContainsString('if ($result->replayed)', $doc);
+    }
 }

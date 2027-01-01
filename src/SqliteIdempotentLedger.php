@@ -32,8 +32,23 @@ final readonly class SqliteIdempotentLedger
     }
 
     /**
-     * Reserve the writer before looking up the key. Only writes on the supplied connection
-     * can roll back with the receipt. The callback must return a JSON-serializable value.
+     * Reserve the writer before looking up the key. Perform every domain write inside `$work` on
+     * the supplied `PdoConnection` (never on a separate file or connection outside `$work`) so
+     * writes commit or roll back atomically with the receipt, and return a JSON-serializable value.
+     * Check `if ($result->replayed)` after `runOnce()` returns so concurrent callers or retries do
+     * not double-count, re-apply side effects, or claim a fresh mutation on a replayed receipt.
+     *
+     * ```php
+     * $result = $ledger->runOnce('orders:create', $key, $digest, static function (PdoConnection $tx) use ($order): array {
+     *     $orders = new TransactionalRepository($tx, Order::class);
+     *
+     *     return ['orderId' => $orders->save($order)];
+     * });
+     *
+     * if ($result->replayed) {
+     *     return ['replayed' => true, 'receipt' => $result->value];
+     * }
+     * ```
      *
      * @param callable(PdoConnection): mixed $work
      *
