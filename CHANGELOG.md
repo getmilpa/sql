@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/getmilpa/sql/compare/v0.4.2...v0.4.3) (2027-01-01)
+
+
+### Documentation
+
+* **sql:** document concurrent `SqliteIdempotentLedger::runOnce()` usage and replay checks ([#29](https://github.com/getmilpa/sql/issues/29))
+
 ## [0.4.2](https://github.com/getmilpa/sql/compare/v0.4.1...v0.4.2) (2027-01-01)
 
 
