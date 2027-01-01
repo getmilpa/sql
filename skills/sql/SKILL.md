@@ -53,11 +53,44 @@ for independent collections of the same class.
 ## Commit a receipt with the business writes
 
 Call `(new SqliteIdempotentLedger($db))->runOnce($scope, $key, $digest, $work)`.
-Use the supplied `PdoConnection` for all writes in `$work` and return a JSON
-value. The resulting `IdempotentResult` exposes `value` and `replayed`.
-A matching retry skips the callback. A different digest for that key in
-the same scope raises `IdempotencyConflictException`. External effects cannot
-roll back with the database.
+Perform every domain write **inside** `$work` on the supplied `PdoConnection`
+(for example via `new TransactionalRepository($tx, ...)` or `$tx->execute()` —
+never write state to a separate file or connection outside `$work`), return a
+JSON-serializable value, and check `if ($result->replayed)` after `runOnce()`
+returns so concurrent callers or retries do not double-count, re-apply side
+effects, or claim a fresh mutation when the receipt was replayed.
+
+```php
+use Milpa\Sql\PdoConnection;
+use Milpa\Sql\SqliteIdempotentLedger;
+use Milpa\Sql\TransactionalRepository;
+
+$ledger = new SqliteIdempotentLedger($db);
+$result = $ledger->runOnce(
+    'orders:create',
+    $idempotencyKey,
+    $requestDigest,
+    static function (PdoConnection $tx) use ($order): array {
+        $orders = new TransactionalRepository($tx, Order::class);
+        $id = $orders->save($order);
+
+        return ['orderId' => $id];
+    },
+);
+
+if ($result->replayed) {
+    // Concurrent caller or retry matched a committed receipt:
+    // return the saved receipt without repeating side effects or claiming a new write.
+    return ['replayed' => true, 'receipt' => $result->value];
+}
+
+return ['replayed' => false, 'receipt' => $result->value];
+```
+
+A matching retry skips `$work` and returns the saved `$result->value` with
+`$result->replayed === true`. A different digest for that key in the same
+scope raises `IdempotencyConflictException`. External effects cannot roll back
+with the database.
 
 ## SQL and migrations
 
