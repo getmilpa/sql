@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/getmilpa/sql/compare/v0.4.1...v0.4.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **sql:** reject incompatible SQLite document tables ([#27](https://github.com/getmilpa/sql/issues/27)) ([744d973](https://github.com/getmilpa/sql/commit/744d9735b337bf5d34a6a946eedff04e110dc248))
+
 ## [0.4.1](https://github.com/getmilpa/sql/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
