@@ -19,6 +19,7 @@ use Milpa\Data\RepositoryInterface;
 use Milpa\Data\SqliteRepository;
 use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
+use Milpa\Sql\SqlException;
 use Milpa\Sql\TransactionalRepository;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -26,6 +27,42 @@ use PHPUnit\Framework\TestCase;
 /** Exercise the public data contracts against the same on-disk collection. */
 final class TransactionalRepositoryTest extends TestCase
 {
+    public function testExistingDocumentColumnsKeepTheirDeclaredCaseInSQLite(): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
+        $db->execute('CREATE TABLE items (Seq INTEGER PRIMARY KEY, Id TEXT NOT NULL UNIQUE, DOC TEXT NOT NULL)');
+        self::assertSame(['Seq', 'Id', 'DOC'], array_column($db->query('PRAGMA table_info(items)'), 'name'));
+
+        $repo = new TransactionalRepository($db, Record::class, 'items');
+        self::assertSame(1, $repo->save(new Record()));
+        self::assertSame(1, $repo->find(1)?->id());
+        self::assertSame(1, $repo->all()[0]->id());
+        $repo->delete(1);
+        self::assertSame([], $repo->all());
+    }
+
+    public function testSchemaIsCheckedInsideAnImmediateTransactionAndAfterRollback(): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
+        $repo = new TransactionalRepository($db, Record::class, 'items');
+        $repo->save(new Record(7));
+
+        try {
+            $db->immediateTransaction(static function () use ($db, $repo): void {
+                $db->execute('DROP TABLE items');
+                $db->execute('CREATE TABLE items (id TEXT, doc TEXT)');
+                $repo->nextId();
+                self::fail('The replacement table has no sequence column.');
+            });
+        } catch (SqlException $error) {
+            self::assertStringContainsString('"items" has columns (id, doc)', $error->getMessage());
+        }
+
+        self::assertFalse($db->inTransaction());
+        self::assertSame(7, $repo->find(7)?->id());
+        self::assertSame(8, $repo->save(new Record()));
+    }
+
     public function testBothBackendsReadAndUpdateTheSameCollectionInInsertionOrder(): void
     {
         $path = tempnam(sys_get_temp_dir(), 'milpa-data-');
