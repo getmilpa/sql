@@ -156,11 +156,60 @@ final class RepositoryFailureTest extends TestCase
     public function testANonTextDocumentIsRejected(): void
     {
         $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
-        $db->execute('CREATE TABLE docs (id TEXT, doc)');
-        $db->execute("INSERT INTO docs VALUES ('1', 42)");
+        $db->execute('CREATE TABLE docs (seq INTEGER PRIMARY KEY, id TEXT UNIQUE, doc)');
+        $db->execute("INSERT INTO docs (id, doc) VALUES ('1', 42)");
         $this->expectException(SqlException::class);
-        $this->expectExceptionMessage('JSON document');
+        $this->expectExceptionMessage('Expected a JSON document.');
         (new TransactionalRepository($db, Record::class, 'docs'))->find(1);
+    }
+
+    public function testRelationalTableIsRejectedBeforeAnyDocumentOperation(): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
+        $db->execute('CREATE TABLE items (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL)');
+        $db->execute("INSERT INTO items (id, name) VALUES ('1', 'original')");
+        $repo = new TransactionalRepository($db, Record::class, 'items');
+
+        foreach ([
+            static fn () => $repo->save(new Record(1)),
+            static fn () => $repo->find(1),
+            $repo->all(...),
+            $repo->nextId(...),
+            static fn () => $repo->query([]),
+            static fn () => $repo->page([], 1),
+            static fn () => $repo->delete(1),
+        ] as $operation) {
+            try {
+                $operation();
+                self::fail('A document operation accepted a relational table.');
+            } catch (SqlException $error) {
+                $message = $error->getMessage();
+                self::assertStringContainsString('"items" has columns (seq, id, name)', $message);
+                self::assertStringContainsString('JSON document store', $message);
+                self::assertStringContainsString('(seq, id, doc)', $message);
+                self::assertStringContainsString('not an ORM', $message);
+                self::assertStringContainsString('Omit the third argument to TransactionalRepository', $message);
+                self::assertStringContainsString('dedicated document table', $message);
+                self::assertStringContainsString('ConnectionInterface or PdoConnection', $message);
+                self::assertStringNotContainsString('no column named', $message);
+            }
+        }
+
+        self::assertSame('original', $db->fetchScalar("SELECT name FROM items WHERE id = '1'"));
+        self::assertFalse($db->inTransaction());
+    }
+
+    #[TestWith(['id TEXT, doc TEXT', 'id, doc'])]
+    #[TestWith(['seq INTEGER, doc TEXT', 'seq, doc'])]
+    public function testMissingSequenceOrIdentityIsDiagnosedOnFirstRead(string $schema, string $columns): void
+    {
+        $db = PdoConnection::fromConfig(SqlConfig::sqliteMemory());
+        $db->execute("CREATE TABLE items ($schema)");
+        $repo = new TransactionalRepository($db, Record::class, 'items');
+
+        $this->expectException(SqlException::class);
+        $this->expectExceptionMessage('"items" has columns (' . $columns . ')');
+        $repo->find(1);
     }
 
     public function testAPlainPageDoesNotDecodeRowsBeyondItsBounds(): void

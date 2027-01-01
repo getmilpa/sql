@@ -58,7 +58,7 @@ final readonly class TransactionalRepository implements RepositoryInterface, Pag
     /** {@inheritDoc} */
     public function find(int|string $id): ?EntityInterface
     {
-        $row = $this->db->fetchOne("SELECT id, doc FROM {$this->table()} WHERE id = :id", ['id' => (string) $id]);
+        $row = $this->db->fetchOne("SELECT id AS id, doc AS doc FROM {$this->table()} WHERE id = :id", ['id' => (string) $id]);
 
         return $row === null ? null : $this->hydrate(StoredDocument::decode($row));
     }
@@ -133,7 +133,7 @@ final readonly class TransactionalRepository implements RepositoryInterface, Pag
      */
     private function select(array $criteria, ?int $limit = null, int $offset = 0): array
     {
-        $sql = "SELECT id, doc FROM {$this->table()} ORDER BY seq";
+        $sql = "SELECT id AS id, doc AS doc FROM {$this->table()} ORDER BY seq";
         $bounded = $criteria === [] && $limit !== null;
         $rows = $bounded
             ? $this->db->query($sql . ' LIMIT :size OFFSET :start', ['size' => $limit, 'start' => $offset])
@@ -194,6 +194,18 @@ final readonly class TransactionalRepository implements RepositoryInterface, Pag
         $this->db->execute(
             "CREATE TABLE IF NOT EXISTS {$this->table} (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, doc TEXT NOT NULL)",
         );
+
+        // SQLite matches identifiers without regard to ASCII case, but PRAGMA and unaliased reads preserve the declared spelling.
+        $columns = array_column($this->db->query("PRAGMA table_info({$this->table})"), 'name');
+        if (array_diff(['seq', 'id', 'doc'], array_map('strtolower', $columns)) !== []) {
+            throw new SqlException(sprintf(
+                'Table %s has columns (%s). TransactionalRepository is a JSON document store requiring (seq, id, doc), '
+                . 'not an ORM for relational tables created by migrations. Omit the third argument to TransactionalRepository '
+                . 'or use a dedicated document table. Query the relational table directly via ConnectionInterface or PdoConnection.',
+                $this->table,
+                implode(', ', $columns),
+            ));
+        }
 
         return $this->table;
     }

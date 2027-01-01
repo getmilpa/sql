@@ -11,6 +11,9 @@ the repositories participating in a write.
 
 ## SQLite documents
 
+`TransactionalRepository` manages its own JSON document table (`seq`, `id`, `doc`).
+Omit the third argument or choose a dedicated name. Never reuse a relational table created by a migration.
+
 ```php
 use Milpa\Sql\PdoConnection;
 use Milpa\Sql\SqlConfig;
